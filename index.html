@@ -1,16 +1,577 @@
 <!DOCTYPE html>
 <html lang="id">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Dashboard Akreditasi</title>
-  <style>
-    /* Menghilangkan margin dan membuat iframe memenuhi layar */
-    body, html { margin: 0; padding: 0; height: 100%; overflow: hidden; }
-    iframe { width: 100%; height: 100%; border: none; display: block; }
-  </style>
-</head>
-<body>
-  <iframe src="https://script.google.com/a/macros/uinkediri.ac.id/s/AKfycbxNTTo8otGd63478Lm0A9OWcPgtiqT-8gwJFbRY2d0-CLeMXuEH6zJh222uSZTFqUU3xg/exec"></iframe>
-</body>
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Sistem Informasi Akreditasi - LPM UIN Syekh Wasil</title>
+    <meta name="description" content="Sistem Informasi Akreditasi Perguruan Tinggi dan Program Studi - LPM UIN Syekh Wasil Kediri">
+
+    <!-- PWA -->
+    <link rel="manifest" href="manifest.webmanifest">
+    <meta name="theme-color" content="#0d233a">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Akreditasi LPM">
+    <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+    <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+
+    <!-- Bootstrap 5 & FontAwesome -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link rel="stylesheet" href="assets/css/style.css">
+
+    <!-- Chart.js & Datalabels Plugin (dipakai halaman Prodi) -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.0.0"></script>
+  </head>
+  <body>
+
+    <!-- Overlay Download -->
+    <div id="download-overlay" class="d-none">
+      <div class="spinner-border text-light mb-3" style="width: 3.5rem; height: 3.5rem;" role="status"></div>
+      <h4 class="fw-bold" id="overlay-title">Sedang Memproses Unduhan...</h4>
+      <p class="text-white-50 small" id="overlay-sub">Mohon tunggu, berkas Anda sedang disiapkan.</p>
+    </div>
+
+    <!-- ================= SIDEBAR NAVIGASI ================= -->
+    <div class="sidebar-backdrop d-lg-none" id="sidebarBackdrop" onclick="toggleSidebar()"></div>
+
+    <div class="sidebar" id="appSidebar">
+      <div class="sidebar-header">
+        <button type="button" class="btn-close-sidebar d-lg-none" onclick="toggleSidebar()"><i class="fa-solid fa-xmark"></i></button>
+        <div class="sidebar-logo-container">
+          <img src="https://drive.google.com/thumbnail?id=1D_GfpB6gJNtrZNmnpNrCdq6XnkiDuMhO&sz=w1000" alt="Logo UIN" class="sidebar-logo-uin">
+          <img src="https://drive.google.com/thumbnail?id=1WVXyBCZ-g9OHGWAYsj9RTUEJ4vj62oQv&sz=w1000" alt="Logo LPM" class="sidebar-logo-lpm">
+        </div>
+        <hr class="sidebar-header-divider">
+        <div class="sidebar-subtitle">
+          Sistem Informasi<br>Akreditasi
+        </div>
+      </div>
+
+      <ul class="nav-menu">
+        <li class="nav-pt">
+          <a href="#/pt"><i class="fa-solid fa-building-columns fa-fw"></i> Akreditasi PT</a>
+        </li>
+        <li class="nav-prodi">
+          <a href="#/prodi"><i class="fa-solid fa-graduation-cap fa-fw"></i> Akreditasi Prodi</a>
+        </li>
+        <li class="nav-instrumen">
+          <a href="#/instrumen"><i class="fa-solid fa-file-shield fa-fw"></i> Instrumen Lembaga</a>
+        </li>
+        <li class="nav-banner admin-only">
+          <a href="#/banner"><i class="fa-solid fa-images fa-fw"></i> Banner Mitra</a>
+        </li>
+      </ul>
+
+      <!-- Area admin & instalasi -->
+      <div class="sidebar-admin">
+        <button type="button" id="btn-install" class="btn btn-sm btn-outline-light w-100 mb-2 d-none">
+          <i class="fa-solid fa-download me-1"></i> Instal Aplikasi
+        </button>
+        <div class="guest-only">
+          <button type="button" class="btn btn-sm btn-link text-white-50 text-decoration-none w-100" data-act="login">
+            <i class="fa-solid fa-lock me-1"></i> Masuk Admin
+          </button>
+        </div>
+        <div class="admin-only text-center">
+          <div class="small text-white-50 text-truncate" id="admin-email"></div>
+          <button type="button" class="btn btn-sm btn-link text-warning text-decoration-none" data-act="logout">
+            <i class="fa-solid fa-right-from-bracket me-1"></i> Keluar
+          </button>
+        </div>
+      </div>
+
+      <div class="sidebar-bottom-ill">
+        <img src="https://drive.google.com/thumbnail?id=1tJ0-BTLJzrx6c8muRomGsByeJPDLs0DR&sz=w1000" alt="Ilustrasi Gedung UIN">
+        <div class="text-success fw-bold small mt-2">UIN SYEKH WASIL KEDIRI</div>
+      </div>
+    </div>
+
+    <!-- ================= AREA KONTEN UTAMA ================= -->
+    <div class="main-content">
+      <div id="offline-bar" class="alert alert-warning rounded-0 border-0 mb-0 py-2 small text-center d-none">
+        <i class="fa-solid fa-wifi me-1"></i> Anda sedang luring. Menampilkan data terakhir yang tersimpan.
+      </div>
+
+      <div id="page-prodi" class="app-page">
+<div class="top-header py-3 px-4 mb-4 d-flex justify-content-between align-items-center shadow-sm">
+  <div class="d-flex align-items-center">
+    <button class="btn btn-outline-secondary d-lg-none me-3" onclick="toggleSidebar()">
+      <i class="fa-solid fa-bars fs-5"></i>
+    </button>
+    <span class="fw-bold text-secondary text-uppercase mb-0 fs-6 fs-md-5">
+      <i class="fa-solid fa-chart-line me-2 text-primary"></i> Dashboard Akreditasi Program Studi
+    </span>
+  </div>
+  <span class="badge bg-light text-dark border px-3 py-2 rounded-pill small fw-semibold d-none d-sm-inline-block">
+    <i class="fa-regular fa-calendar me-1"></i> Data Real-time
+  </span>
+</div>
+
+<div class="container-fluid px-4 pb-0 mb-0">
+  <!-- 1. ELEMEN LOADING (Tampil saat data sedang diambil) -->
+  <div id="prodi-loading" class="text-center py-5">
+    <div class="spinner-border text-primary" style="width: 3rem; height: 3rem;" role="status"></div>
+    <div class="mt-3 text-muted fs-5">Menganalisis data dari database...</div>
+  </div>
+
+  <!-- 2. KONTEN UTAMA DASHBOARD (Disembunyikan saat loading) -->
+  <div id="prodi-main-content" style="display: none;">
+    <!-- BAGIAN 1: KARTU STATISTIK (RATA ATAS) -->
+    <div class="row g-3 mb-4 row-cols-2 row-cols-md-3 row-cols-xl-6" id="stats-container">
+
+      <!-- UNGGUL -->
+      <div class="col">
+        <div class="card card-stats bg-white p-3">
+          <div class="d-flex align-items-start justify-content-between">
+            <div class="d-flex align-items-start gap-2">
+              <i class="fa-solid fa-award stat-icon text-success"></i>
+              <span class="stat-number text-dark mb-0" id="stat-unggul">0</span>
+            </div>
+            <div class="stat-right-box ms-2">
+              <div class="stat-label-container">
+                <span class="stat-label-text text-center">Unggul</span>
+              </div>
+              <div>
+                <span class="badge-pct pct-unggul" id="pct-unggul">0%</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- BAIK SEKALI -->
+      <div class="col">
+        <div class="card card-stats bg-white p-3">
+          <div class="d-flex align-items-start justify-content-between">
+            <div class="d-flex align-items-start gap-2">
+              <i class="fa-solid fa-award stat-icon text-info"></i>
+              <span class="stat-number text-dark mb-0" id="stat-baiksekali">0</span>
+            </div>
+            <div class="stat-right-box ms-2">
+              <div class="stat-label-container">
+                <span class="stat-label-text text-center">Baik Sekali</span>
+              </div>
+              <div>
+                <span class="badge-pct pct-baiksekali" id="pct-baiksekali">0%</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- BAIK -->
+      <div class="col">
+        <div class="card card-stats bg-white p-3">
+          <div class="d-flex align-items-start justify-content-between">
+            <div class="d-flex align-items-start gap-2">
+              <i class="fa-solid fa-award stat-icon text-primary"></i>
+              <span class="stat-number text-dark mb-0" id="stat-baik">0</span>
+            </div>
+            <div class="stat-right-box ms-2">
+              <div class="stat-label-container">
+                <span class="stat-label-text text-center">Baik</span>
+              </div>
+              <div>
+                <span class="badge-pct pct-baik" id="pct-baik">0%</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- TERAKREDITASI -->
+      <div class="col">
+        <div class="card card-stats bg-white p-3">
+          <div class="d-flex align-items-start justify-content-between">
+            <div class="d-flex align-items-start gap-2">
+              <i class="fa-solid fa-award stat-icon text-warning"></i>
+              <span class="stat-number text-dark mb-0" id="stat-terakreditasi">0</span>
+            </div>
+            <div class="stat-right-box ms-2">
+              <div class="stat-label-container">
+                <span class="stat-label-text text-center" style="font-size: 0.58rem;">Terakreditasi</span>
+              </div>
+              <div>
+                <span class="badge-pct pct-terakreditasi" id="pct-terakreditasi">0%</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- TERAKREDITASI PERTAMA -->
+      <div class="col">
+        <div class="card card-stats bg-white p-3">
+          <div class="d-flex align-items-start justify-content-between">
+            <div class="d-flex align-items-start gap-2">
+              <i class="fa-solid fa-award stat-icon text-secondary"></i>
+              <span class="stat-number text-dark mb-0" id="stat-pertama">0</span>
+            </div>
+            <div class="stat-right-box ms-2">
+              <div class="stat-label-container">
+                <span class="stat-label-text text-center" style="font-size: 0.55rem;">Terakreditasi Pertama</span>
+              </div>
+              <div>
+                <span class="badge-pct pct-pertama" id="pct-pertama">0%</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- PRODI BARU -->
+      <div class="col">
+        <div class="card card-stats bg-white p-3">
+          <div class="d-flex align-items-start justify-content-between">
+            <div class="d-flex align-items-start gap-2">
+              <i class="fa-solid fa-award stat-icon text-purple"></i>
+              <span class="stat-number text-dark mb-0" id="stat-prodibaru">0</span>
+            </div>
+            <div class="stat-right-box ms-2">
+              <div class="stat-label-container">
+                <span class="stat-label-text text-center">Prodi Baru</span>
+              </div>
+              <div>
+                <span class="badge-pct pct-prodibaru" id="pct-prodibaru">0%</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- BAGIAN 1.5: GRAFIK -->
+    <div class="row g-3 mb-4">
+      <div class="col-lg-5">
+        <div class="card shadow-sm border-0 h-100" style="border-radius: 12px;">
+          <div class="card-header bg-white border-bottom-0 pt-4 pb-0">
+            <h6 class="fw-bold text-dark mb-0"><i class="fa-solid fa-list-check text-primary me-2"></i>Komposisi Status Akreditasi</h6>
+          </div>
+          <div class="card-body d-flex justify-content-center align-items-center">
+            <div style="height: 250px; width: 100%;">
+              <canvas id="pieChart"></canvas>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="col-lg-7">
+        <div class="card shadow-sm border-0 h-100" style="border-radius: 12px;">
+          <div class="card-header bg-white border-bottom-0 pt-4 pb-0">
+            <h6 class="fw-bold text-dark mb-0"><i class="fa-solid fa-chart-column text-primary me-2"></i>Sebaran Antar Fakultas</h6>
+          </div>
+          <div class="card-body">
+            <div style="height: 250px; width: 100%;">
+              <canvas id="barChart"></canvas>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- BAGIAN 2: FILTER DATA -->
+    <div class="card border-0 shadow-sm p-3 bg-white" style="border-radius: 12px; margin-bottom: 1.5rem !important;">
+      <div class="row g-2">
+        <div class="col-lg-3 col-md-6">
+          <div class="input-group">
+            <span class="input-group-text bg-light border-end-0"><i class="fa-solid fa-magnifying-glass text-muted"></i></span>
+            <input type="text" id="input-cari" class="form-control bg-light border-start-0" placeholder="Cari nama prodi atau kode..." onkeyup="jalankanFilterData()">
+          </div>
+        </div>
+
+        <div class="col-lg-3 col-md-6">
+          <select id="select-fakultas" class="form-select bg-light" onchange="jalankanFilterData()">
+            <option value="">-- Semua Fakultas --</option>
+          </select>
+        </div>
+
+        <div class="col-lg-3 col-md-6">
+          <select id="select-status" class="form-select bg-light" onchange="jalankanFilterData()">
+            <option value="">-- Semua Peringkat --</option>
+            <option value="Unggul">Unggul</option>
+            <option value="Baik Sekali">Baik Sekali</option>
+            <option value="Baik">Baik</option>
+            <option value="Terakreditasi">Terakreditasi</option>
+            <option value="Terakreditasi Pertama">Terakreditasi Pertama</option>
+            <option value="Prodi Baru">Prodi Baru</option>
+          </select>
+        </div>
+
+        <div class="col-lg-3 col-md-6">
+          <select id="select-masa-berlaku" class="form-select bg-light" onchange="jalankanFilterData()">
+            <option value="">-- Semua Masa Berlaku --</option>
+            <option value="1">Kurang dari 1 Tahun</option>
+            <option value="2">Kurang dari 2 Tahun</option>
+            <option value="3">Kurang dari 3 Tahun</option>
+            <option value="4">Kurang dari 4 Tahun</option>
+          </select>
+        </div>
+      </div>
+    </div>
+
+    <!-- BAGIAN 3: TABEL UTAMA -->
+    <div class="table-container shadow-sm overflow-hidden mb-0 pb-1">
+      <div class="p-3 bg-white border-bottom d-flex justify-content-between align-items-center">
+        <h6 class="m-0 fw-bold text-dark"><i class="fa-solid fa-list text-primary me-2"></i>Daftar Program Studi</h6>
+        <button class="btn btn-sm btn-success rounded-pill px-3 fw-semibold admin-only" data-act="add-prodi"><i class="fa-solid fa-plus me-1"></i>Tambah Prodi</button>
+      </div>
+
+      <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0" id="tabel-prodi">
+          <thead class="table-light text-muted text-uppercase" style="font-size: 0.8rem;">
+            <tr>
+              <th width="5%" class="text-center">No</th>
+              <th class="text-start">Program Studi</th>
+              <th width="16%" class="text-center d-none d-lg-table-cell">Fakultas</th>
+              <th width="6%" class="text-center d-none d-md-table-cell">Jenjang</th>
+              <th width="15%" class="text-center d-none d-md-table-cell">Akreditasi</th>
+              <th width="11%" class="text-center d-none d-md-table-cell">Masa Berlaku</th>
+              <th width="12%" class="text-center d-none d-md-table-cell">Sisa Masa</th>
+              <th width="8%" class="text-center d-none d-md-table-cell">PDDIKTI</th>
+              <th width="8%" class="text-center d-none d-md-table-cell">Aksi</th>
+            </tr>
+          </thead>
+          <tbody id="body-tabel">
+            <tr>
+              <td colspan="9" class="text-center py-5">
+                <div class="spinner-border text-primary" style="width: 3rem; height: 3rem;" role="status"></div>
+                <div class="mt-3 text-muted fs-5">Menganalisis data dari database...</div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+      </div>
+
+      <div id="page-pt" class="app-page">
+<div class="top-header py-3 px-4 mb-4 d-flex justify-content-between align-items-center shadow-sm">
+  <div class="d-flex align-items-center">
+    <button class="btn btn-outline-secondary d-lg-none me-3" onclick="toggleSidebar()">
+      <i class="fa-solid fa-bars fs-5"></i>
+    </button>
+    <span class="fw-bold text-secondary text-uppercase mb-0 fs-6 fs-md-5">
+      <i class="fa-solid fa-chart-line me-2 text-primary"></i> Dashboard Akreditasi Perguruan Tinggi
+    </span>
+  </div>
+  <span class="badge bg-light text-dark border px-3 py-2 rounded-pill small fw-semibold d-none d-sm-inline-block">
+    <i class="fa-regular fa-calendar me-1"></i> Data Real-time
+  </span>
+</div>
+
+<div class="container-fluid px-4 pb-1" id="pt-content">
+  <div class="text-center py-5">
+    <div class="spinner-border text-success" style="width: 3rem; height: 3rem;" role="status"></div>
+    <div class="mt-3 text-muted fs-5">Menganalisis data Institusi...</div>
+  </div>
+</div>
+      </div>
+
+      <div id="page-instrumen" class="app-page">
+<div class="top-header py-3 px-4 mb-4 d-flex justify-content-between align-items-center shadow-sm">
+  <div class="d-flex align-items-center">
+    <button class="btn btn-outline-secondary d-lg-none me-3" onclick="toggleSidebar()">
+      <i class="fa-solid fa-bars fs-5"></i>
+    </button>
+    <span class="fw-bold text-secondary text-uppercase mb-0 fs-6 fs-md-5">
+      <i class="fa-solid fa-chart-line me-2 text-primary"></i> Daftar Instrumen Lembaga Akreditasi
+    </span>
+  </div>
+  <span class="badge bg-light text-dark border px-3 py-2 rounded-pill small fw-semibold d-none d-sm-inline-block">
+    <i class="fa-regular fa-calendar me-1"></i> Data Real-time
+  </span>
+</div>
+
+<div class="container-fluid px-4 pb-1">
+
+  <div class="alert alert-info border-0 shadow-sm rounded-3 mb-4 d-flex align-items-center">
+    <i class="fa-solid fa-circle-info fs-4 me-3"></i>
+    <div>Halaman ini memuat daftar tautan resmi menuju instrumen atau borang penilaian akreditasi dari masing-masing Lembaga Akreditasi Mandiri (LAM) maupun BAN-PT.</div>
+  </div>
+
+  <div class="table-container shadow-sm overflow-hidden">
+    <div class="p-3 bg-white border-bottom d-flex justify-content-between align-items-center">
+       <h6 class="m-0 fw-bold text-dark"><i class="fa-solid fa-list text-primary me-2"></i>Daftar Tautan Instrumen</h6>
+       <button class="btn btn-sm btn-success rounded-pill px-3 fw-semibold admin-only" data-act="add-instrumen"><i class="fa-solid fa-plus me-1"></i>Tambah</button>
+    </div>
+    <div class="table-responsive">
+      <table class="table table-hover align-middle mb-0">
+        <thead class="table-light text-muted text-uppercase" style="font-size: 0.8rem;">
+          <tr>
+            <th width="5%" class="text-center">No</th>
+            <th width="75%">Lembaga Akreditasi</th>
+            <th width="20%" class="text-center">Tautan</th>
+          </tr>
+        </thead>
+        <tbody id="body-instrumen">
+          <tr>
+            <td colspan="3" class="text-center py-5">
+              <div class="spinner-border text-primary" role="status"></div>
+              <div class="mt-2 text-muted">Memuat data instrumen lembaga...</div>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+</div>
+      </div>
+
+      <div id="page-detail" class="app-page">
+        <div class="top-header py-3 px-4 mb-4 d-flex justify-content-between align-items-center shadow-sm">
+          <div class="d-flex align-items-center">
+            <button class="btn btn-outline-secondary d-lg-none me-3" onclick="toggleSidebar()">
+              <i class="fa-solid fa-bars fs-5"></i>
+            </button>
+            <span class="fw-bold text-secondary text-uppercase mb-0 fs-6 fs-md-5">
+              <i class="fa-solid fa-chart-line me-2 text-primary"></i> Detail Informasi Akreditasi Program Studi
+            </span>
+          </div>
+          <span class="badge bg-light text-dark border px-3 py-2 rounded-pill small fw-semibold d-none d-sm-inline-block">
+            <i class="fa-regular fa-calendar me-1"></i> Data Real-time
+          </span>
+        </div>
+        <div class="container-fluid px-4 pb-1" id="detail-content">
+          <div class="text-center py-5">
+            <div class="spinner-border text-primary" style="width: 3rem; height: 3rem;" role="status"></div>
+            <div class="mt-3 text-muted fs-5">Menganalisis data dari database...</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Halaman khusus admin: pengaturan banner mitra -->
+      <div id="page-banner" class="app-page">
+        <div class="top-header py-3 px-4 mb-4 d-flex justify-content-between align-items-center shadow-sm">
+          <div class="d-flex align-items-center">
+            <button class="btn btn-outline-secondary d-lg-none me-3" onclick="toggleSidebar()">
+              <i class="fa-solid fa-bars fs-5"></i>
+            </button>
+            <span class="fw-bold text-secondary text-uppercase mb-0 fs-6 fs-md-5">
+              <i class="fa-solid fa-images me-2 text-primary"></i> Pengaturan Banner Mitra
+            </span>
+          </div>
+        </div>
+        <div class="container-fluid px-4 pb-1">
+          <div class="alert alert-info border-0 shadow-sm rounded-3 mb-4 d-flex align-items-center">
+            <i class="fa-solid fa-circle-info fs-4 me-3"></i>
+            <div>Logo pada banner berjalan di bagian bawah aplikasi diatur di sini. Gambar yang diunggah disimpan otomatis di folder <b>Banner Mitra</b> pada folder aplikasi di Google Drive.</div>
+          </div>
+          <div class="table-container shadow-sm overflow-hidden">
+            <div class="p-3 bg-white border-bottom d-flex justify-content-between align-items-center">
+              <h6 class="m-0 fw-bold text-dark"><i class="fa-solid fa-list text-primary me-2"></i>Daftar Mitra</h6>
+              <button class="btn btn-sm btn-success rounded-pill px-3 fw-semibold" data-act="add-banner"><i class="fa-solid fa-plus me-1"></i>Tambah Mitra</button>
+            </div>
+            <div class="table-responsive">
+              <table class="table table-hover align-middle mb-0">
+                <thead class="table-light text-muted text-uppercase" style="font-size: 0.8rem;">
+                  <tr>
+                    <th width="8%" class="text-center">Urutan</th>
+                    <th width="20%" class="text-center">Logo</th>
+                    <th>Nama Mitra</th>
+                    <th width="12%" class="text-center">Tampil</th>
+                    <th width="18%" class="text-center">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody id="body-banner"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ================= MODAL PRATINJAU DOKUMEN ================= -->
+    <div class="modal fade" id="previewModal" tabindex="-1" aria-hidden="true">
+      <div class="modal-dialog modal-xl modal-dialog-centered">
+        <div class="modal-content">
+          <div class="modal-header bg-light">
+            <h5 class="modal-title fw-bold" id="previewModalLabel">Pratinjau Dokumen</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+          </div>
+          <div class="modal-body p-0">
+            <div class="iframe-container">
+              <div id="iframe-loader" class="position-absolute top-50 start-50 translate-middle text-center">
+                <div class="spinner-border text-primary" role="status"></div>
+                <div class="mt-2 text-muted">Memuat dokumen...</div>
+              </div>
+              <iframe id="preview-iframe" src="" title="Pratinjau dokumen"></iframe>
+            </div>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Tutup</button>
+            <a id="download-modal-btn" href="#" class="btn btn-success" target="_blank" rel="noopener"><i class="fa-solid fa-download"></i> Unduh Dokumen</a>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ================= MODAL FORM ADMIN ================= -->
+    <div class="modal fade" id="formModal" tabindex="-1" aria-hidden="true" data-bs-backdrop="static">
+      <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+        <form class="modal-content" id="admin-form" novalidate>
+          <div class="modal-header bg-light">
+            <h5 class="modal-title fw-bold" id="formModalLabel">Form</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+          </div>
+          <div class="modal-body">
+            <div id="form-error" class="alert alert-danger py-2 small d-none"></div>
+            <div class="row g-3" id="form-fields"></div>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Batal</button>
+            <button type="submit" class="btn btn-primary" id="form-submit">
+              <span class="spinner-border spinner-border-sm me-1 d-none" id="form-spinner"></span>
+              <i class="fa-solid fa-floppy-disk me-1"></i> Simpan
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- ================= MODAL LOGIN ================= -->
+    <div class="modal fade" id="loginModal" tabindex="-1" aria-hidden="true">
+      <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+          <div class="modal-header bg-light">
+            <h5 class="modal-title fw-bold"><i class="fa-solid fa-lock text-primary me-2"></i>Masuk Admin</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+          </div>
+          <div class="modal-body text-center py-4">
+            <p class="text-muted small mb-3">Fitur tambah dan ubah data hanya untuk akun <b id="login-admin-email">lpm@uinkediri.ac.id</b>. Password diketik di halaman Google, bukan di aplikasi ini.</p>
+            <div id="gsi-button" class="d-flex justify-content-center"></div>
+            <div id="login-status" class="small mt-3"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Notifikasi -->
+    <div class="toast-container position-fixed top-0 end-0 p-3" style="z-index: 2000;" id="toast-area"></div>
+
+    <!-- ================= FOOTER GLOBAL (BANNER MITRA) ================= -->
+    <footer class="global-footer">
+      <div class="text-center mb-1">
+        <h6 class="text-secondary fw-bold text-uppercase m-0" style="font-size: 0.7rem; letter-spacing: 1px;">
+          Mitra dan Stakeholder Terkait
+        </h6>
+      </div>
+      <div class="marquee-container">
+        <div class="marquee-content" id="marquee-content"></div>
+      </div>
+    </footer>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://accounts.google.com/gsi/client" async defer></script>
+    <script src="assets/js/config.js"></script>
+    <script src="assets/js/api.js"></script>
+    <script src="assets/js/app.js"></script>
+    <script src="assets/js/admin.js"></script>
+  </body>
 </html>
