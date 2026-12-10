@@ -216,6 +216,7 @@ Trigger (lihat ikon ⏰ **Triggers**): dua trigger `onSheetChange_` (On edit & O
 | Login berhasil tetapi saat menyimpan muncul **Sesi login tidak valid** | Deployment DATA dan LOGIN berbeda versi kode, atau `SESSION_SECRET` baru dihapus. Perbarui kedua deployment ke versi terbaru (bagian 7), lalu login ulang. |
 | `Data ini baru saja diubah di tempat lain` | Baris diedit di spreadsheet setelah halaman dibuka. Muat ulang halaman, lalu ulangi. |
 | `Program studi "..." tidak ada di List_Prodi` | Kode prodi pada riwayat akreditasi tidak sama dengan kolom `Code` di `List_Prodi`. |
+| Kolom H–K `List_Prodi` berisi `#ERROR!` | Formula ditulis dengan pemisah yang tidak cocok dengan locale spreadsheet. Jalankan `perbaikiFormulaProdi`; fungsi ini otomatis mencoba pemisah `,` lalu `;`. |
 | Kolom `Predikat` di `List_Prodi` kosong/`Tidak ditemukan` | Belum ada baris di `List_Akreditasi` dengan kode yang sama **dan** `Tahun Berakhir` berupa tanggal. Periksa ejaan kode dan format tanggal. |
 | Gambar banner/dokumen tidak tampil untuk pengunjung | Kebijakan domain melarang berbagi *Anyone with the link*. Minta admin Workspace mengizinkan berbagi publik untuk folder aplikasi. |
 | Masih menerima email error `Invalid argument: range` | Email itu berasal dari skrip **spreadsheet lama**. Setelah migrasi selesai, hapus fungsi `DAPATKAN_KOLOM_TERBARU` dan `AMBIL_LINK` dari skrip lama atau arsipkan spreadsheet lama. |
