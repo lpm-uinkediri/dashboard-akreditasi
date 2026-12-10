@@ -18,7 +18,7 @@ Login admin memakai login bawaan Apps Script, sehingga **tidak memerlukan Google
 Ikuti [`gas/PANDUAN-GAS.md`](gas/PANDUAN-GAS.md) bagian 2–6. Ringkasnya:
 
 1. Login sebagai lpm@uinkediri.ac.id, buat proyek baru di <https://script.google.com/>, lalu tempel `gas/Code.gs` dan `gas/appsscript.json`.
-2. Jalankan fungsi **`setupAplikasi`** satu kali. Fungsi ini menyalin semua data ke spreadsheet baru di folder **Aplikasi Akreditasi LPM** (spreadsheet lama tidak diubah).
+2. Jalankan fungsi **`setupAplikasi`** satu kali. Fungsi ini menyalin semua data ke spreadsheet baru di folder aplikasi Drive (`CONFIG.APP_FOLDER_ID`); spreadsheet lama tidak diubah.
 3. Buat **dua deployment** Web App:
    - **DATA**: Execute as *Me*, Who has access *Anyone*;
    - **LOGIN**: Execute as *User accessing the web app*, Who has access *Anyone within UIN Syekh Wasil Kediri*.

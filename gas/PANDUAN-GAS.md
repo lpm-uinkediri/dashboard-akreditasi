@@ -54,6 +54,7 @@ const CONFIG = {
   ALLOWED_RETURN_URLS: ['https://lpm-uinkediri.github.io/dashboard-akreditasi/'],
   SESSION_HOURS: 8,
   ADMIN_EMAILS: ['lpm@uinkediri.ac.id'],
+  APP_FOLDER_ID: '1MCE0Bs365woUxhzZ7A7MOOVIKdHPa-63',
   OLD_SPREADSHEET_ID: '16yVpxhZwvnLhJKGugKCcl1UQ1Mp5ONCYebJzDzNeMFw',
   ...
 };
@@ -64,6 +65,7 @@ const CONFIG = {
 | `ALLOWED_RETURN_URLS` | Alamat aplikasi di GitHub Pages. Token login **hanya** dikirim ke alamat yang diawali salah satu nilai ini. Ubah jika alamat GitHub Pages berbeda atau memakai domain sendiri. |
 | `SESSION_HOURS` | Lama admin tetap masuk sebelum diminta login ulang. |
 | `ADMIN_EMAILS` | Akun yang boleh mengubah data. Contoh menambah admin: `['lpm@uinkediri.ac.id', 'kepala.lpm@uinkediri.ac.id']`. |
+| `APP_FOLDER_ID` | Folder aplikasi di Google Drive yang sudah ada. Spreadsheet baru dan subfolder dibuat di dalamnya. Akun LPM harus punya akses **Editor**. Kosongkan (`''`) jika ingin setup membuat folder baru. |
 | `OLD_SPREADSHEET_ID` | Spreadsheet lama yang disalin saat setup. |
 
 Simpan setelah mengubah.
@@ -84,7 +86,7 @@ Yang dikerjakan `setupAplikasi`:
 
 | Langkah | Hasil |
 |---|---|
-| Membuat folder | `Aplikasi Akreditasi LPM/` berisi `Banner Mitra/` dan `Dokumen Akreditasi/` |
+| Menyiapkan folder | Memakai folder `APP_FOLDER_ID`, lalu membuat subfolder `Banner Mitra/` dan `Dokumen Akreditasi/` di dalamnya (jika belum ada) |
 | Membuat spreadsheet baru | Di dalam folder aplikasi, locale Indonesia, zona waktu Jakarta |
 | Menyalin semua sheet | `List_Prodi`, `List_Akreditasi`, `Informasi_PT`, `Akreditasi_PT`, `Instrumen_Lembaga`, `Laporan` (format & hyperlink ikut tersalin) |
 | Memasang ulang formula | Formula antar-sheet yang rusak saat disalin dipasang kembali |
@@ -189,7 +191,7 @@ Diisi otomatis oleh `setupAplikasi`. Lihat di **Project Settings → Script Prop
 | Properti | Isi |
 |---|---|
 | `SPREADSHEET_ID` | ID spreadsheet baru |
-| `APP_FOLDER_ID` | Folder `Aplikasi Akreditasi LPM` |
+| `APP_FOLDER_ID` | Folder aplikasi |
 | `BANNER_FOLDER_ID` | Folder `Banner Mitra` |
 | `DOC_FOLDER_ID` | Folder `Dokumen Akreditasi` |
 | `SESSION_SECRET` | Kunci rahasia penanda tangan token login. **Jangan dibagikan.** Menghapusnya sama dengan `cabutSemuaSesi`. |
@@ -203,6 +205,7 @@ Trigger (lihat ikon ⏰ **Triggers**): dua trigger `onSheetChange_` (On edit & O
 | Gejala / pesan | Penyebab & solusi |
 |---|---|
 | `Setup sudah pernah dijalankan` | `SPREADSHEET_ID` sudah ada. Lihat bagian 10 jika memang ingin mengulang. |
+| `Folder aplikasi (CONFIG.APP_FOLDER_ID) tidak bisa dibuka` | Akun LPM tidak punya akses Editor ke folder aplikasi, atau ID salah. |
 | `You do not have permission to access the requested document` saat setup | Akun LPM tidak punya akses ke spreadsheet lama. Minta pemiliknya membagikan minimal sebagai *Viewer*. |
 | `Aplikasi belum di-setup` di `?action=data` | `setupAplikasi` belum dijalankan, atau dijalankan di proyek lain. |
 | Pengunjung diminta login Google saat membuka dashboard | Deployment **DATA** belum **Who has access: Anyone**. |

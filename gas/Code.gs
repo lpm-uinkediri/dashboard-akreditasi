@@ -31,6 +31,8 @@ const CONFIG = {
   // Spreadsheet lama (sumber data yang akan disalin saat setup).
   OLD_SPREADSHEET_ID: '16yVpxhZwvnLhJKGugKCcl1UQ1Mp5ONCYebJzDzNeMFw',
 
+  // Folder aplikasi di Google Drive (sudah ada). Kosongkan ('') agar setup membuat folder baru.
+  APP_FOLDER_ID: '1MCE0Bs365woUxhzZ7A7MOOVIKdHPa-63',
   APP_FOLDER_NAME: 'Aplikasi Akreditasi LPM',
   NEW_SPREADSHEET_NAME: 'Aplikasi Data Akreditasi UIN Syekh Wasil Kediri',
   BANNER_FOLDER_NAME: 'Banner Mitra',
@@ -673,10 +675,21 @@ function setupAplikasi() {
 
   const oldSS = SpreadsheetApp.openById(CONFIG.OLD_SPREADSHEET_ID);
 
-  // 1. Folder aplikasi
-  const root = DriveApp.createFolder(CONFIG.APP_FOLDER_NAME);
-  const bannerFolder = root.createFolder(CONFIG.BANNER_FOLDER_NAME);
-  const docFolder = root.createFolder(CONFIG.DOC_FOLDER_NAME);
+  // 1. Folder aplikasi (pakai folder yang sudah ada jika APP_FOLDER_ID diisi)
+  let root;
+  if (CONFIG.APP_FOLDER_ID) {
+    try {
+      root = DriveApp.getFolderById(CONFIG.APP_FOLDER_ID);
+      root.getName();
+    } catch (e) {
+      throw new Error('Folder aplikasi (CONFIG.APP_FOLDER_ID) tidak bisa dibuka. ' +
+        'Pastikan akun ini punya akses Editor ke folder tersebut. Detail: ' + e.message);
+    }
+  } else {
+    root = DriveApp.createFolder(CONFIG.APP_FOLDER_NAME);
+  }
+  const bannerFolder = subfolder_(root, CONFIG.BANNER_FOLDER_NAME);
+  const docFolder = subfolder_(root, CONFIG.DOC_FOLDER_NAME);
 
   // 2. Spreadsheet baru
   const newSS = SpreadsheetApp.create(CONFIG.NEW_SPREADSHEET_NAME);
@@ -748,6 +761,12 @@ function setupAplikasi() {
   ].join('\n');
   console.log(msg);
   return msg;
+}
+
+/** Ambil subfolder berdasarkan nama, buat jika belum ada. */
+function subfolder_(parent, name) {
+  const it = parent.getFoldersByName(name);
+  return it.hasNext() ? it.next() : parent.createFolder(name);
 }
 
 function normalisasiTanggal_(sheet, fields) {
