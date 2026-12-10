@@ -5,72 +5,41 @@ Aplikasi terdiri dari dua bagian:
 | Bagian | Lokasi | Isi |
 |---|---|---|
 | Tampilan (frontend + PWA) | Repo GitHub ini → GitHub Pages | `index.html`, `assets/`, `icons/`, `manifest.webmanifest`, `sw.js` |
-| Backend (API data) | Google Apps Script milik **lpm@uinkediri.ac.id** | `gas/Code.gs`, `gas/appsscript.json` |
+| Backend (API data + login) | Google Apps Script milik **lpm@uinkediri.ac.id** | `gas/Code.gs`, `gas/appsscript.json` |
 
 Data tetap disimpan di Google Spreadsheet dengan nama sheet dan kolom yang sama seperti sebelumnya, ditambah satu sheet baru `Mitra_Banner`.
 
-Semua langkah di bawah dikerjakan saat **login sebagai lpm@uinkediri.ac.id**.
+Login admin memakai login bawaan Apps Script, sehingga **tidak memerlukan Google Cloud Console**.
 
 ---
 
-## 1. Buat OAuth Client ID (untuk tombol "Masuk dengan Google")
+## 1. Pasang backend Apps Script
 
-1. Buka <https://console.cloud.google.com/>, lalu buat proyek baru, misalnya `Akreditasi LPM`.
-2. Buka **APIs & Services → OAuth consent screen**:
-   - User type: **Internal** (hanya akun @uinkediri.ac.id).
-   - Nama aplikasi: `Sistem Informasi Akreditasi LPM`. Isi email dukungan, lalu simpan.
-3. Buka **APIs & Services → Credentials → Create credentials → OAuth client ID**:
-   - Application type: **Web application**.
-   - **Authorized JavaScript origins**: `https://lpm-uinkediri.github.io`
-     (tambahkan juga `http://localhost:8000` jika ingin uji coba di komputer sendiri).
-   - Redirect URI tidak perlu diisi.
-4. Salin **Client ID** (berakhiran `.apps.googleusercontent.com`).
+Ikuti [`gas/PANDUAN-GAS.md`](gas/PANDUAN-GAS.md) bagian 2–6. Ringkasnya:
 
-> Jika akun LPM tidak diizinkan membuat proyek Google Cloud (kebijakan kampus), minta bantuan admin Google Workspace/TIK untuk membuatkan Client ID dengan origin di atas.
+1. Login sebagai lpm@uinkediri.ac.id, buat proyek baru di <https://script.google.com/>, lalu tempel `gas/Code.gs` dan `gas/appsscript.json`.
+2. Jalankan fungsi **`setupAplikasi`** satu kali. Fungsi ini menyalin semua data ke spreadsheet baru di folder **Aplikasi Akreditasi LPM** (spreadsheet lama tidak diubah).
+3. Buat **dua deployment** Web App:
+   - **DATA**: Execute as *Me*, Who has access *Anyone*;
+   - **LOGIN**: Execute as *User accessing the web app*, Who has access *Anyone within UIN Syekh Wasil Kediri*.
 
-## 2. Pasang backend Apps Script
-
-> Versi rinci langkah 2–3, termasuk cara memperbarui kode dan mengatasi masalah, ada di [`gas/PANDUAN-GAS.md`](gas/PANDUAN-GAS.md).
-
-1. Buka <https://script.google.com/> → **New project**, beri nama `Backend Akreditasi LPM`.
-2. Hapus isi `Code.gs`, lalu tempel seluruh isi `gas/Code.gs` dari repo ini.
-3. Buka **Project Settings** → centang **Show "appsscript.json" manifest file in editor**. Kembali ke Editor dan ganti isi `appsscript.json` dengan isi `gas/appsscript.json`.
-4. Di bagian atas `Code.gs`, isi `CONFIG.OAUTH_CLIENT_ID` dengan Client ID dari langkah 1. Simpan.
-5. Pilih fungsi **`setupAplikasi`**, lalu klik **Run** dan setujui izin yang diminta. Fungsi ini:
-   - membuat folder **Aplikasi Akreditasi LPM** di Drive (berisi subfolder `Banner Mitra` dan `Dokumen Akreditasi`);
-   - membuat spreadsheet baru dan **menyalin semua sheet dan data** dari spreadsheet lama (spreadsheet lama tidak diubah);
-   - mengganti fungsi `DAPATKAN_KOLOM_TERBARU` dan `AMBIL_LINK` (penyebab error *Invalid argument: range*) dengan formula bawaan Sheets;
-   - mengubah tanggal yang masih berupa teks menjadi tanggal sungguhan;
-   - membuat sheet `Mitra_Banner` berisi 10 logo mitra yang lama.
-
-   Tautan folder dan spreadsheet baru tercetak di **Execution log**.
-6. (Opsional) Jalankan **`cekKonfigurasi`** untuk melihat jumlah baris tiap sheet.
-
-## 3. Deploy sebagai Web App
-
-1. **Deploy → New deployment → Select type: Web app**.
-   - Execute as: **Me (lpm@uinkediri.ac.id)**
-   - Who has access: **Anyone**
-2. Klik **Deploy**, lalu salin **Web app URL** (berakhiran `/exec`).
-
-> Jika pilihan **Anyone** tidak tersedia, domain kampus membatasinya. Minta admin Workspace mengizinkan akses publik Apps Script. Tanpa itu, pengunjung yang tidak login akun kampus tidak bisa melihat dashboard.
-
-## 4. Hubungkan tampilan di GitHub
+## 2. Hubungkan tampilan di GitHub
 
 1. Edit `assets/js/config.js`:
    ```js
-   API_URL: 'https://script.google.com/macros/s/XXXX/exec',
-   GOOGLE_CLIENT_ID: 'XXXX.apps.googleusercontent.com',
+   API_URL:   '<URL /exec deployment DATA>',
+   LOGIN_URL: '<URL /exec deployment LOGIN>',
    ```
 2. Commit dan push ke branch `main`.
 3. Di repo GitHub, buka **Settings → Pages**: Source **Deploy from a branch**, branch `main`, folder `/ (root)`.
 4. Buka <https://lpm-uinkediri.github.io/dashboard-akreditasi/>.
 
-## 5. Uji coba
+## 3. Uji coba
 
 - Dashboard, Akreditasi PT, Detail Prodi, dan Instrumen tampil untuk semua pengunjung.
-- Klik **Masuk Admin** di sidebar, lalu masuk dengan akun Google lpm@uinkediri.ac.id. Password diketik di halaman Google. Akun lain akan ditolak.
-- Setelah masuk, tombol **Tambah / Edit / Hapus** dan menu **Banner Mitra** muncul.
+- Klik **Masuk Admin** → **Masuk dengan Akun Google LPM**. Halaman Google/Apps Script terbuka; setelah tampil "Berhasil masuk", klik **Lanjutkan ke aplikasi**. Akun selain admin akan ditolak.
+- Setelah masuk, tombol **Tambah / Edit / Hapus** dan menu **Banner Mitra** muncul. Sesi berlaku 8 jam atau sampai tab ditutup.
+- Jika browser login dengan beberapa akun Google kampus, gunakan jendela **Samaran/Incognito** atau profil browser terpisah khusus akun LPM.
 - Di Chrome/Edge, tombol **Instal Aplikasi** muncul di sidebar. Di iPhone: Safari → Bagikan → *Tambah ke Layar Utama*.
 
 ---
@@ -88,9 +57,9 @@ Spreadsheet baru tetap boleh diisi manual. Perubahan langsung terlihat di aplika
 
 ## Memperbarui aplikasi di kemudian hari
 
-- **Backend**: ubah kode → **Deploy → Manage deployments → ✏️ Edit → Version: New version → Deploy**. URL `/exec` tidak berubah.
-- **Tampilan**: push ke GitHub. Jika mengubah file CSS/JS, naikkan `VERSION` di `sw.js` (mis. `akreditasi-v1.0.1`) agar aplikasi yang sudah terinstal ikut diperbarui.
+- **Backend**: lihat [`gas/PANDUAN-GAS.md`](gas/PANDUAN-GAS.md) bagian 7 (perbarui **kedua** deployment ke *New version*; URL tidak berubah).
+- **Tampilan**: push ke GitHub. Jika mengubah file CSS/JS, naikkan `VERSION` di `sw.js` (mis. `akreditasi-v1.1.1`) agar aplikasi yang sudah terinstal ikut diperbarui.
 
 ## Spreadsheet lama
 
-Spreadsheet lama tidak lagi dipakai aplikasi. Email error *Invalid argument: range* berasal dari fungsi kustom di skrip spreadsheet lama. Untuk menghentikannya, hapus fungsi `DAPATKAN_KOLOM_TERBARU` dan `AMBIL_LINK` dari skrip lama setelah migrasi selesai (atau arsipkan spreadsheet lama).
+Spreadsheet lama tidak lagi dipakai aplikasi. Email error *Invalid argument: range* berasal dari fungsi kustom di skrip spreadsheet lama. Untuk menghentikannya, hapus fungsi `DAPATKAN_KOLOM_TERBARU` dan `AMBIL_LINK` dari skrip lama **setelah** `setupAplikasi` selesai (atau arsipkan spreadsheet lama).

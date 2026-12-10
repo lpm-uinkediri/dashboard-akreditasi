@@ -1,23 +1,27 @@
 /**
  * FITUR ADMIN
- * - Auth : login "Masuk dengan Google" (Google Identity Services). Password
- *          diketik di halaman Google; server memverifikasi ID token dan
- *          hanya menerima email admin (lpm@uinkediri.ac.id).
+ * - Auth : login lewat deployment LOGIN Apps Script (akun Google kampus).
+ *          Password diketik di halaman Google; server hanya menerbitkan
+ *          token sesi untuk email admin (lpm@uinkediri.ac.id).
  * - Admin: form tambah/ubah/hapus data + pengaturan banner mitra.
  */
 
 // =====================================================================
 // 1. AUTENTIKASI
 // =====================================================================
+// Tombol masuk membuka deployment LOGIN Apps Script (Google meminta login akun
+// kampus seperti biasa). Setelah dicek sebagai admin, pengguna kembali ke
+// aplikasi dengan token sesi di #login=... yang lalu disimpan di sessionStorage.
 const Auth = (function () {
-  const KEY = 'akreditasi_idtoken';
+  const KEY = 'akreditasi_token';
+  const KEY_RUTE = 'akreditasi_rute_sebelum_login';
   let token = null;
   let payload = null;
-  let gsiSiap = false;
 
-  function decode(jwt) {
+  function decode(t) {
     try {
-      const b = jwt.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+      let b = String(t).split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+      while (b.length % 4) b += '=';
       return JSON.parse(decodeURIComponent(atob(b).split('').map(c => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2)).join('')));
     } catch (e) { return null; }
   }
@@ -42,31 +46,33 @@ const Auth = (function () {
     terapkan();
   }
 
+  function urlKembali() { return location.origin + location.pathname; }
+
+  /** Dipanggil saat aplikasi dimuat: tangkap token dari #login=..., atau pulihkan sesi. */
   function restore() {
+    const m = /^#login=([^&]+)/.exec(location.hash);
+    if (m) {
+      const t = decodeURIComponent(m[1]);
+      let rute = '#/prodi';
+      try { rute = sessionStorage.getItem(KEY_RUTE) || rute; sessionStorage.removeItem(KEY_RUTE); } catch (e) { /* abaikan */ }
+      history.replaceState(null, '', urlKembali() + rute);
+      simpan(t);
+      if (valid()) {
+        // Pastikan token diterima server
+        Api.post('login').then(out => {
+          toast('Berhasil masuk sebagai ' + out.result.email);
+          renderUlang();
+        }).catch(err => { hapus(); toast(err.message, 'error'); });
+      } else {
+        hapus();
+        toast('Token login tidak valid. Silakan coba lagi.', 'error');
+      }
+      return;
+    }
     let t = null;
     try { t = sessionStorage.getItem(KEY); } catch (e) { /* abaikan */ }
     if (t) { token = t; payload = decode(t); if (!valid()) hapus(); }
     terapkan();
-  }
-
-  function initGsi() {
-    if (gsiSiap) return true;
-    if (!window.google || !google.accounts || !google.accounts.id) return false;
-    const clientId = APP_CONFIG.GOOGLE_CLIENT_ID;
-    if (!clientId || clientId.indexOf('GANTI') !== -1) {
-      status('GOOGLE_CLIENT_ID belum diisi di assets/js/config.js', 'danger');
-      return false;
-    }
-    google.accounts.id.initialize({
-      client_id: clientId,
-      callback: onCredential,
-      auto_select: false,
-      cancel_on_tap_outside: true,
-      login_hint: APP_CONFIG.ADMIN_EMAIL,
-      ux_mode: 'popup'
-    });
-    gsiSiap = true;
-    return true;
   }
 
   function status(msg, jenis) {
@@ -77,42 +83,26 @@ const Auth = (function () {
 
   function login() {
     document.getElementById('login-admin-email').textContent = APP_CONFIG.ADMIN_EMAIL;
-    status('');
-    bootstrap.Modal.getOrCreateInstance(document.getElementById('loginModal')).show();
-    const tunggu = (n) => {
-      if (initGsi()) {
-        const box = document.getElementById('gsi-button');
-        box.innerHTML = '';
-        google.accounts.id.renderButton(box, { theme: 'filled_blue', size: 'large', text: 'signin_with', shape: 'pill', locale: 'id' });
-      } else if (n > 0) {
-        setTimeout(() => tunggu(n - 1), 300);
-      } else if (!document.getElementById('login-status').textContent) {
-        status('Layanan login Google gagal dimuat. Periksa koneksi internet.', 'danger');
-      }
-    };
-    tunggu(20);
-  }
-
-  async function onCredential(resp) {
-    status('Memeriksa akun...', 'muted');
-    const lama = token;
-    token = resp.credential;
-    try {
-      const out = await Api.post('login');
-      simpan(resp.credential);
-      bootstrap.Modal.getOrCreateInstance(document.getElementById('loginModal')).hide();
-      toast('Berhasil masuk sebagai ' + out.result.email);
-      renderUlang();
-    } catch (err) {
-      token = lama;
-      hapus();
-      status(err.message, 'danger');
+    const btn = document.getElementById('btn-login-google');
+    const loginUrl = APP_CONFIG.LOGIN_URL || '';
+    if (!loginUrl || loginUrl.indexOf('GANTI') !== -1) {
+      status('LOGIN_URL belum diisi di assets/js/config.js', 'danger');
+      btn.classList.add('disabled');
+    } else {
+      status('');
+      btn.classList.remove('disabled');
+      btn.href = loginUrl + (loginUrl.indexOf('?') === -1 ? '?' : '&') +
+        'action=login&return=' + encodeURIComponent(urlKembali());
+      btn.onclick = () => {
+        try { sessionStorage.setItem(KEY_RUTE, location.hash || '#/prodi'); } catch (e) { /* abaikan */ }
+        status('Membuka halaman login Google...', 'muted');
+      };
     }
+    bootstrap.Modal.getOrCreateInstance(document.getElementById('loginModal')).show();
   }
 
   function logout(diam) {
     hapus();
-    try { if (window.google && google.accounts && google.accounts.id) google.accounts.id.disableAutoSelect(); } catch (e) { /* abaikan */ }
     if (!diam) toast('Anda telah keluar dari mode admin.');
     if (location.hash.indexOf('#/banner') === 0) location.hash = '#/prodi';
   }

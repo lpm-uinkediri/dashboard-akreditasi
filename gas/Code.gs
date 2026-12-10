@@ -7,18 +7,23 @@
  *   1. Login sebagai lpm@uinkediri.ac.id, buat proyek baru di
  *      script.google.com, tempel file ini sebagai Code.gs dan
  *      appsscript.json (Project Settings > tampilkan manifest).
- *   2. Isi CONFIG.OAUTH_CLIENT_ID di bawah.
+ *   2. Periksa CONFIG.ALLOWED_RETURN_URLS di bawah.
  *   3. Jalankan fungsi setupAplikasi() SEKALI dari editor.
- *   4. Deploy > New deployment > Web app
- *        Execute as : Me (lpm@uinkediri.ac.id)
- *        Who has access : Anyone
- *   5. Salin URL /exec ke assets/js/config.js di repo GitHub.
+ *   4. Buat DUA deployment Web app (lihat gas/PANDUAN-GAS.md):
+ *        a. Data  : Execute as "Me", Who has access "Anyone"
+ *        b. Login : Execute as "User accessing the web app",
+ *                   Who has access "Anyone within UIN Syekh Wasil Kediri"
+ *   5. Salin kedua URL /exec ke assets/js/config.js di repo GitHub.
  * =====================================================================
  */
 
 const CONFIG = {
-  // Client ID OAuth "Web application" dari Google Cloud Console.
-  OAUTH_CLIENT_ID: 'GANTI_DENGAN_CLIENT_ID.apps.googleusercontent.com',
+  // Alamat aplikasi yang boleh menerima token login (awal URL).
+  // Mencegah token dikirim ke situs lain.
+  ALLOWED_RETURN_URLS: ['https://lpm-uinkediri.github.io/dashboard-akreditasi/'],
+
+  // Lama sesi admin setelah login (jam)
+  SESSION_HOURS: 8,
 
   // Hanya email ini yang boleh menambah/mengubah/menghapus data.
   ADMIN_EMAILS: ['lpm@uinkediri.ac.id'],
@@ -105,10 +110,12 @@ const BANNER_AWAL = [
 function doGet(e) {
   const action = (e && e.parameter && e.parameter.action) || 'data';
   try {
+    if (action === 'login') return handleLogin_(e);
     if (action === 'data') return json_({ ok: true, data: getAllData_() });
     if (action === 'ping') return json_({ ok: true, time: new Date().toISOString() });
     return json_({ ok: false, error: 'Aksi tidak dikenal: ' + action });
   } catch (err) {
+    if (action === 'login') return halamanLogin_('Terjadi kesalahan', String(err.message || err), '', '');
     return json_({ ok: false, error: String(err.message || err) });
   }
 }
@@ -157,32 +164,114 @@ function json_(obj) {
 }
 
 // =====================================================================
-// 2. AUTENTIKASI (Google Sign-In / ID token)
+// 2. AUTENTIKASI (login bawaan Apps Script, tanpa Google Cloud Console)
 // =====================================================================
-function verifyAdmin_(idToken) {
+// Alur:
+//  1. Tombol "Masuk Admin" membuka deployment LOGIN (Execute as: User accessing).
+//     Google meminta login akun kampus seperti biasa.
+//  2. handleLogin_ membaca email akun yang sedang login. Jika termasuk
+//     ADMIN_EMAILS, dibuatkan token sesi bertanda tangan HMAC (berlaku
+//     SESSION_HOURS jam) lalu pengguna diarahkan kembali ke aplikasi.
+//  3. Setiap aksi admin mengirim token itu; verifyAdmin_ memeriksa tanda
+//     tangan, masa berlaku, dan email.
+
+function handleLogin_(e) {
+  const kembali = String((e.parameter && e.parameter.return) || '');
+  const izin = CONFIG.ALLOWED_RETURN_URLS.some(p => kembali.indexOf(p) === 0);
+  if (!izin) {
+    return halamanLogin_('Alamat kembali tidak diizinkan',
+      'Alamat aplikasi belum terdaftar di CONFIG.ALLOWED_RETURN_URLS pada Code.gs.', '', '');
+  }
+
+  const email = String(Session.getActiveUser().getEmail() || '').toLowerCase();
+  if (!email) {
+    return halamanLogin_('Akun tidak terbaca',
+      'Pastikan tautan login memakai deployment "Execute as: User accessing the web app" ' +
+      'dan Anda sudah masuk dengan akun Google kampus.', kembali, '');
+  }
+  const admins = CONFIG.ADMIN_EMAILS.map(a => a.toLowerCase());
+  if (admins.indexOf(email) === -1) {
+    return halamanLogin_('Bukan akun admin',
+      'Anda sedang masuk sebagai ' + email + '. Hanya ' + CONFIG.ADMIN_EMAILS.join(', ') +
+      ' yang dapat mengubah data. Jika browser ini login dengan beberapa akun Google, ' +
+      'gunakan jendela Samaran/Incognito atau profil browser terpisah yang hanya login akun LPM, ' +
+      'lalu klik "Masuk Admin" lagi.', kembali, '');
+  }
+
+  const token = buatToken_(email);
+  const tujuan = kembali.split('#')[0] + '#login=' + encodeURIComponent(token);
+  return halamanLogin_('Berhasil masuk', 'Masuk sebagai ' + email + '.', tujuan, 'Lanjutkan ke aplikasi');
+}
+
+function halamanLogin_(judul, pesan, url, label) {
+  const e = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const sukses = label === 'Lanjutkan ke aplikasi';
+  const tombol = url
+    ? '<a class="btn" href="' + e(url) + '" target="_top">' + e(label || 'Kembali ke aplikasi') + '</a>'
+    : '';
+  const html =
+    '<!DOCTYPE html><html><head><meta charset="utf-8"><style>' +
+    'body{font-family:Segoe UI,Tahoma,sans-serif;background:#f4f6f9;margin:0;display:flex;min-height:100vh;align-items:center;justify-content:center}' +
+    '.card{background:#fff;border-radius:12px;box-shadow:0 4px 20px rgba(0,0,0,.08);padding:32px;max-width:440px;text-align:center}' +
+    'h2{color:' + (sukses ? '#198754' : '#dc3545') + ';margin:0 0 12px}p{color:#555;line-height:1.5}' +
+    '.btn{display:inline-block;margin-top:16px;background:#0d6efd;color:#fff;text-decoration:none;padding:10px 24px;border-radius:24px;font-weight:600}' +
+    '.top{background:#0d233a;color:#fff;font-size:13px;padding:6px 12px;border-radius:6px;display:inline-block;margin-bottom:16px}' +
+    '</style></head><body><div class="card"><div class="top">Sistem Informasi Akreditasi - LPM</div>' +
+    '<h2>' + e(judul) + '</h2><p>' + e(pesan) + '</p>' + tombol + '</div></body></html>';
+  return HtmlService.createHtmlOutput(html)
+    .setTitle('Masuk Admin - Akreditasi LPM')
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1');
+}
+
+function rahasiaSesi_() {
+  const props = PropertiesService.getScriptProperties();
+  let s = props.getProperty('SESSION_SECRET');
+  if (!s) {
+    s = Utilities.getUuid() + Utilities.getUuid();
+    props.setProperty('SESSION_SECRET', s);
+  }
+  return s;
+}
+
+function tandaTangan_(data) {
+  return Utilities.base64EncodeWebSafe(
+    Utilities.computeHmacSha256Signature(data, rahasiaSesi_())).replace(/=+$/, '');
+}
+
+function buatToken_(email) {
+  const payload = { email: email, exp: Math.floor(Date.now() / 1000) + CONFIG.SESSION_HOURS * 3600 };
+  const p = Utilities.base64EncodeWebSafe(JSON.stringify(payload), Utilities.Charset.UTF_8).replace(/=+$/, '');
+  return 'v1.' + p + '.' + tandaTangan_(p);
+}
+
+function verifyAdmin_(token) {
   const authErr = (msg) => { const e = new Error(msg); e.isAuth = true; return e; };
-  if (!idToken) throw authErr('Silakan masuk dengan akun Google LPM terlebih dahulu.');
+  if (!token) throw authErr('Silakan masuk dengan akun Google LPM terlebih dahulu.');
 
-  const cache = CacheService.getScriptCache();
-  const cacheKey = 'tok_' + hash_(idToken);
-  const cached = cache.get(cacheKey);
-  if (cached) return cached;
+  const parts = String(token).split('.');
+  if (parts.length !== 3 || parts[0] !== 'v1') throw authErr('Sesi login tidak valid. Silakan masuk ulang.');
+  if (tandaTangan_(parts[1]) !== parts[2]) throw authErr('Sesi login tidak valid. Silakan masuk ulang.');
 
-  const res = UrlFetchApp.fetch('https://oauth2.googleapis.com/tokeninfo?id_token=' + encodeURIComponent(idToken),
-    { muteHttpExceptions: true });
-  if (res.getResponseCode() !== 200) throw authErr('Sesi login tidak valid atau sudah berakhir. Silakan masuk ulang.');
+  let payload;
+  try {
+    let b = parts[1];
+    while (b.length % 4) b += '=';
+    payload = JSON.parse(Utilities.newBlob(Utilities.base64DecodeWebSafe(b)).getDataAsString());
+  } catch (e) {
+    throw authErr('Sesi login tidak valid. Silakan masuk ulang.');
+  }
+  if (!payload.exp || payload.exp * 1000 < Date.now()) throw authErr('Sesi login sudah berakhir. Silakan masuk ulang.');
 
-  const info = JSON.parse(res.getContentText());
-  const email = String(info.email || '').toLowerCase();
-  if (info.aud !== CONFIG.OAUTH_CLIENT_ID) throw authErr('Token bukan untuk aplikasi ini.');
-  if (String(info.email_verified) !== 'true') throw authErr('Email belum terverifikasi.');
+  const email = String(payload.email || '').toLowerCase();
   const admins = CONFIG.ADMIN_EMAILS.map(a => a.toLowerCase());
   if (admins.indexOf(email) === -1) throw authErr('Akun ' + email + ' tidak memiliki hak admin.');
-
-  const sisaDetik = Math.min(3600, Number(info.exp) - Math.floor(Date.now() / 1000) - 30);
-  if (sisaDetik <= 0) throw authErr('Sesi login sudah berakhir. Silakan masuk ulang.');
-  cache.put(cacheKey, email, sisaDetik);
   return email;
+}
+
+/** Jalankan dari editor untuk memaksa semua admin login ulang (mis. jika laptop hilang). */
+function cabutSemuaSesi() {
+  PropertiesService.getScriptProperties().deleteProperty('SESSION_SECRET');
+  console.log('Semua sesi admin dicabut. Admin perlu login ulang.');
 }
 
 // =====================================================================
@@ -645,6 +734,8 @@ function setupAplikasi() {
     DOC_FOLDER_ID: docFolder.getId()
   });
 
+  rahasiaSesi_();
+
   // 9. Trigger: bersihkan cache setiap kali spreadsheet diedit manual
   pasangTrigger_();
   clearCache_();
@@ -768,7 +859,8 @@ function cekKonfigurasi() {
   const p = PropertiesService.getScriptProperties().getProperties();
   const data = getAllData_();
   const ringkas = Object.keys(data.sheets).map(k => k + ': ' + data.sheets[k].length + ' baris').join('\n');
-  const msg = 'Client ID terisi: ' + (CONFIG.OAUTH_CLIENT_ID.indexOf('GANTI') === -1) + '\n' +
+  const msg = 'Admin: ' + CONFIG.ADMIN_EMAILS.join(', ') + '\n' +
+    'Alamat aplikasi diizinkan: ' + CONFIG.ALLOWED_RETURN_URLS.join(', ') + '\n' +
     'Spreadsheet: https://docs.google.com/spreadsheets/d/' + p.SPREADSHEET_ID + '\n' + ringkas;
   console.log(msg);
   return msg;

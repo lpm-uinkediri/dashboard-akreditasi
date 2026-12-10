@@ -6,7 +6,7 @@
  *   (data terakhir disimpan aplikasi di localStorage)
  * Naikkan VERSION setiap kali mengubah file aset agar cache diperbarui.
  */
-const VERSION = 'akreditasi-v1.0.0';
+const VERSION = 'akreditasi-v1.1.0';
 const SHELL = [
   './',
   './index.html',
