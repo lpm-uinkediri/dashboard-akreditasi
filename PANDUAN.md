@@ -48,7 +48,7 @@ Ikuti [`gas/PANDUAN-GAS.md`](gas/PANDUAN-GAS.md) bagian 2–6. Ringkasnya:
 
 Spreadsheet baru tetap boleh diisi manual. Perubahan langsung terlihat di aplikasi.
 
-- **List_Prodi** kolom `SK Terbaru`, `Predikat`, `Tanggal Berlaku`, `Tanggal Berakhir` terisi **otomatis** dari `List_Akreditasi`. Jangan diketik manual; Sheets akan menampilkan peringatan. Jika formulanya terhapus, jalankan `perbaikiFormulaProdi` dari editor Apps Script.
+- **List_Prodi** kolom `SK Terbaru`, `Predikat`, `Tanggal Berlaku`, `Tanggal Berakhir` diisi **otomatis oleh skrip** dari `List_Akreditasi` setiap ada perubahan. Jangan diketik manual; Sheets akan menampilkan peringatan. Jika isinya terlihat salah, jalankan `perbaikiFormulaProdi` dari editor Apps Script.
 - Nilai kolom **`Nama PT/Program Studi`** di `List_Akreditasi` harus **sama persis** dengan kolom `Code` di `List_Prodi`.
 - **Fakultas** sebuah prodi diambil dari kolom `Fakultas` di `List_Akreditasi`. Untuk prodi yang belum terakreditasi, cukup buat satu baris berisi kode prodi dan fakultasnya saja (aplikasi melakukannya otomatis saat menambah prodi).
 - Isi tanggal sebagai tanggal sungguhan (mis. `08/05/2025` atau `8 Mei 2025`), bukan teks bebas.

@@ -90,11 +90,11 @@ Yang dikerjakan `setupAplikasi`:
 | Membuat spreadsheet baru | Di dalam folder aplikasi, locale Indonesia, zona waktu Jakarta |
 | Menyalin semua sheet | `List_Prodi`, `List_Akreditasi`, `Informasi_PT`, `Akreditasi_PT`, `Instrumen_Lembaga`, `Laporan` (format & hyperlink ikut tersalin) |
 | Memasang ulang formula | Formula antar-sheet yang rusak saat disalin dipasang kembali |
-| Mengganti fungsi kustom | Hasil `AMBIL_LINK` dibekukan sebagai teks; kolom `SK Terbaru`, `Predikat`, `Tanggal Berlaku`, `Tanggal Berakhir` di `List_Prodi` diisi formula bawaan (`FILTER` + `SORTN`) |
+| Mengganti fungsi kustom | Hasil `AMBIL_LINK` dibekukan sebagai teks; kolom `SK Terbaru`, `Predikat`, `Tanggal Berlaku`, `Tanggal Berakhir` di `List_Prodi` diisi **oleh skrip** dari `List_Akreditasi` (tanpa formula) |
 | Merapikan tanggal | Tanggal berupa teks (mis. `29 September 2026`) diubah menjadi tanggal sungguhan |
 | Membuat `Mitra_Banner` | Berisi 10 logo mitra lama, disalin ke folder `Banner Mitra` |
 | Menyimpan konfigurasi | ID spreadsheet, folder, dan kunci sesi login di **Script Properties** |
-| Memasang trigger | Cache dibersihkan otomatis setiap spreadsheet diedit manual |
+| Memasang trigger | Setiap spreadsheet diedit manual: kolom otomatis `List_Prodi` diperbarui dan cache dibersihkan |
 
 4. Buka spreadsheet baru dan periksa sekilas: jumlah baris tiap sheet sama dengan spreadsheet lama, dan kolom H–K `List_Prodi` sudah terisi.
 
@@ -164,7 +164,8 @@ URL `/exec` **tidak berubah**, jadi `config.js` tidak perlu diubah. Jangan membu
 |---|---|
 | `setupAplikasi` | Sekali, saat pemasangan pertama |
 | `cekKonfigurasi` | Memeriksa konfigurasi & isi data |
-| `perbaikiFormulaProdi` | Jika formula kolom H–K `List_Prodi` terhapus/rusak karena edit manual |
+| `perbaikiFormulaProdi` | Mengisi ulang kolom H–K `List_Prodi` dari `List_Akreditasi` (mis. setelah memperbarui `Code.gs`, atau jika isinya terlihat salah) |
+| `pasangUlangTrigger` | Memasang kembali trigger `onSheetChange_` jika hilang |
 | `cabutSemuaSesi` | Memaksa semua admin login ulang (mis. laptop admin hilang atau dipinjam) |
 
 Fungsi berakhiran `_` (mis. `saveProdi_`) adalah fungsi internal dan tidak dijalankan langsung.
@@ -196,7 +197,7 @@ Diisi otomatis oleh `setupAplikasi`. Lihat di **Project Settings → Script Prop
 | `DOC_FOLDER_ID` | Folder `Dokumen Akreditasi` |
 | `SESSION_SECRET` | Kunci rahasia penanda tangan token login. **Jangan dibagikan.** Menghapusnya sama dengan `cabutSemuaSesi`. |
 
-Trigger (lihat ikon ⏰ **Triggers**): dua trigger `onSheetChange_` (On edit & On change) pada spreadsheet baru. Fungsinya membersihkan cache agar edit manual langsung terlihat di aplikasi.
+Trigger (lihat ikon ⏰ **Triggers**): dua trigger `onSheetChange_` (On edit & On change) pada spreadsheet baru. Fungsinya memperbarui kolom H–K `List_Prodi` dan membersihkan cache, agar edit manual langsung terlihat di spreadsheet dan aplikasi.
 
 **Mengulang setup dari awal** (mis. saat uji coba): hapus properti `SPREADSHEET_ID`, `APP_FOLDER_ID`, `BANNER_FOLDER_ID`, `DOC_FOLDER_ID` dan trigger `onSheetChange_`, lalu jalankan `setupAplikasi` lagi. Folder dan spreadsheet hasil setup sebelumnya tidak dihapus otomatis; buang manual jika tidak dipakai.
 
@@ -216,8 +217,9 @@ Trigger (lihat ikon ⏰ **Triggers**): dua trigger `onSheetChange_` (On edit & O
 | Login berhasil tetapi saat menyimpan muncul **Sesi login tidak valid** | Deployment DATA dan LOGIN berbeda versi kode, atau `SESSION_SECRET` baru dihapus. Perbarui kedua deployment ke versi terbaru (bagian 7), lalu login ulang. |
 | `Data ini baru saja diubah di tempat lain` | Baris diedit di spreadsheet setelah halaman dibuka. Muat ulang halaman, lalu ulangi. |
 | `Program studi "..." tidak ada di List_Prodi` | Kode prodi pada riwayat akreditasi tidak sama dengan kolom `Code` di `List_Prodi`. |
-| Kolom H–K `List_Prodi` berisi `#ERROR!` | Formula ditulis dengan pemisah yang tidak cocok dengan locale spreadsheet. Jalankan `perbaikiFormulaProdi`; fungsi ini otomatis mencoba pemisah `,` lalu `;`. |
-| Kolom `Predikat` di `List_Prodi` kosong/`Tidak ditemukan` | Belum ada baris di `List_Akreditasi` dengan kode yang sama **dan** `Tahun Berakhir` berupa tanggal. Periksa ejaan kode dan format tanggal. |
+| Kolom H–K `List_Prodi` berisi `#ERROR!` atau semuanya `Tidak ditemukan` | Masih memakai `Code.gs` versi lama (berbasis formula). Tempel `Code.gs` terbaru, jalankan `perbaikiFormulaProdi`, lalu perbarui kedua deployment. |
+| Satu prodi `Tidak ditemukan` | Belum ada baris di `List_Akreditasi` dengan kode yang **sama persis** (spasi/ejaan) dan `Tahun Berakhir` yang terbaca sebagai tanggal (mis. `08/05/2025` atau `8 Mei 2025`). |
+| Kolom H–K tidak berubah setelah edit manual | Trigger `onSheetChange_` belum terpasang di spreadsheet. Periksa menu ⏰ **Triggers**; jika kosong, jalankan `pasangUlangTrigger`. |
 | Gambar banner/dokumen tidak tampil untuk pengunjung | Kebijakan domain melarang berbagi *Anyone with the link*. Minta admin Workspace mengizinkan berbagi publik untuk folder aplikasi. |
 | Masih menerima email error `Invalid argument: range` | Email itu berasal dari skrip **spreadsheet lama**. Setelah migrasi selesai, hapus fungsi `DAPATKAN_KOLOM_TERBARU` dan `AMBIL_LINK` dari skrip lama atau arsipkan spreadsheet lama. |
 | Perubahan kode tidak berpengaruh | Belum deploy **New version** pada kedua deployment (bagian 7). |
