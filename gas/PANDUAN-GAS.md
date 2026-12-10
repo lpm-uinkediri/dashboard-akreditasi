@@ -79,7 +79,8 @@ Simpan setelah mengubah.
    Izin yang diminta:
    - *Spreadsheets*: membaca spreadsheet lama dan mengelola spreadsheet baru;
    - *Drive*: membuat folder, menyimpan dokumen & gambar banner;
-   - *Script triggers*: memasang trigger pembersih cache.
+   - *Script triggers*: memasang trigger pembersih cache;
+   - *Email address*: membaca email akun yang login di deployment LOGIN.
 3. Tunggu sampai **Execution log** menampilkan `SETUP SELESAI` beserta tautan folder dan spreadsheet baru (umumnya 1–3 menit).
 
 Yang dikerjakan `setupAplikasi`:
@@ -222,6 +223,7 @@ Trigger (lihat ikon ⏰ **Triggers**): dua trigger `onSheetChange_` (On edit & O
 | Kolom H–K tidak berubah setelah edit manual | Trigger `onSheetChange_` belum terpasang di spreadsheet. Periksa menu ⏰ **Triggers**; jika kosong, jalankan `pasangUlangTrigger`. |
 | Gambar banner/dokumen tidak tampil untuk pengunjung | Kebijakan domain melarang berbagi *Anyone with the link*. Minta admin Workspace mengizinkan berbagi publik untuk folder aplikasi. |
 | Masih menerima email error `Invalid argument: range` | Email itu berasal dari skrip **spreadsheet lama**. Setelah migrasi selesai, hapus fungsi `DAPATKAN_KOLOM_TERBARU` dan `AMBIL_LINK` dari skrip lama atau arsipkan spreadsheet lama. |
+| Halaman login: *Izin yang ditentukan tidak cukup untuk memanggil Session.getActiveUser* | `appsscript.json` belum memuat izin `userinfo.email`. Tempel `appsscript.json` terbaru, jalankan fungsi apa saja (mis. `cekKonfigurasi`) lalu **Allow**, kemudian perbarui kedua deployment ke *New version*. |
 | Perubahan kode tidak berpengaruh | Belum deploy **New version** pada kedua deployment (bagian 7). |
 
 Log eksekusi lengkap bisa dilihat di menu **Executions** (ikon ☰ di kiri editor).
