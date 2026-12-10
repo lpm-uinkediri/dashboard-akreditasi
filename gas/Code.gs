@@ -792,6 +792,9 @@ function normalisasiTanggal_(sheet, fields) {
  * formula bawaan: cari baris List_Akreditasi dengan kode yang sama dan tanggal
  * berakhir valid, ambil yang Tahun Mulai paling baru. Otomatis ikut berubah saat
  * List_Akreditasi diubah (berbeda dengan fungsi kustom lama).
+ *
+ * Formula tidak memakai array literal {...} dan TRUE/FALSE agar aman di locale
+ * Indonesia. Pemisah argumen dicoba "," lalu ";" bila Sheets menampilkan #ERROR!.
  */
 function pasangFormulaProdi_(ss) {
   const prodi = ss.getSheetByName(SH.PRODI);
@@ -801,36 +804,68 @@ function pasangFormulaProdi_(ss) {
   const L = c => columnLetter_(c);
   const need = ['Nama PT/Program Studi', 'Nomor SK', 'Hasil Akreditasi', 'Tahun Mulai', 'Tahun Berakhir'];
   need.forEach(h => { if (!am[h]) throw new Error('Kolom "' + h + '" tidak ada di ' + SH.AKRED); });
+  if (!pm['Code']) throw new Error('Kolom "Code" tidak ada di ' + SH.PRODI);
 
-  const ref = h => `${SH.AKRED}!$${L(am[h])}$2:$${L(am[h])}`;
+  // Blok kolom List_Akreditasi yang mencakup semua kolom yang dibutuhkan
+  const cols = need.map(h => am[h]);
+  const c1 = Math.min.apply(null, cols), c2 = Math.max.apply(null, cols);
+  const blok = `${SH.AKRED}!$${L(c1)}$2:$${L(c2)}`;
+  const kol = h => `${SH.AKRED}!$${L(am[h])}$2:$${L(am[h])}`;
+  const rel = h => am[h] - c1 + 1; // posisi kolom di dalam blok
+
   const targets = [
-    ['SK Terbaru', 1, '"Tidak ditemukan"'],
-    ['Predikat', 2, '""'],
-    ['Tanggal Berlaku', 3, '""'],
-    ['Tanggal Berakhir', 4, '""']
-  ];
+    ['SK Terbaru', 'Nomor SK', '"Tidak ditemukan"'],
+    ['Predikat', 'Hasil Akreditasi', '""'],
+    ['Tanggal Berlaku', 'Tahun Mulai', '""'],
+    ['Tanggal Berakhir', 'Tahun Berakhir', '""']
+  ].filter(t => pm[t[0]]);
+
   const keyL = L(pm['Code']);
   const totalRows = Math.max(prodi.getLastRow() + 150, 200);
   if (prodi.getMaxRows() < totalRows) prodi.insertRowsAfter(prodi.getMaxRows(), totalRows - prodi.getMaxRows());
 
-  targets.forEach(([header, idx, fallback]) => {
-    const col = pm[header];
-    if (!col) return;
-    const formulas = [];
-    for (let r = 2; r <= totalRows; r++) {
-      formulas.push([
-        `=IF($${keyL}${r}="","",IFERROR(INDEX(SORTN(FILTER({${ref('Nomor SK')},${ref('Hasil Akreditasi')},` +
-        `${ref('Tahun Mulai')},${ref('Tahun Berakhir')}},TRIM(${ref('Nama PT/Program Studi')})=TRIM($${keyL}${r}),` +
-        `ISNUMBER(${ref('Tahun Berakhir')})),1,0,3,FALSE,4,FALSE),1,${idx}),${fallback}))`
-      ]);
+  const rumus = (r, ambil, fallback, sep) => {
+    const j = (...a) => a.join(sep);
+    const filter = `FILTER(${j(blok, `TRIM(${kol('Nama PT/Program Studi')})=TRIM($${keyL}${r})`, `ISNUMBER(${kol('Tahun Berakhir')})`)})`;
+    const sortn = `SORTN(${j(filter, 1, 0, rel('Tahun Mulai'), 0, rel('Tahun Berakhir'), 0)})`;
+    return `=IF(${j(`$${keyL}${r}=""`, '""', `IFERROR(${j(`INDEX(${j(sortn, 1, rel(ambil))})`, fallback)})`)})`;
+  };
+
+  // Hapus proteksi lama agar tidak menumpuk saat diperbaiki ulang
+  const DESKRIPSI = 'Otomatis dari List_Akreditasi - jangan diketik manual';
+  prodi.getProtections(SpreadsheetApp.ProtectionType.RANGE).forEach(p => {
+    if (p.getDescription() === DESKRIPSI) p.remove();
+  });
+
+  const tulis = (sep) => {
+    targets.forEach(([header, ambil, fallback]) => {
+      const col = pm[header];
+      const formulas = [];
+      for (let r = 2; r <= totalRows; r++) formulas.push([rumus(r, ambil, fallback, sep)]);
+      const range = prodi.getRange(2, col, totalRows - 1, 1);
+      range.clearContent();
+      range.setFormulas(formulas);
+      if (/Tanggal/.test(header)) range.setNumberFormat('d mmmm yyyy');
+    });
+    SpreadsheetApp.flush();
+  };
+
+  const adaError = () => targets.some(([header]) =>
+    prodi.getRange(2, pm[header], Math.min(totalRows - 1, 60), 1).getDisplayValues()
+      .some(v => /^#(ERROR|NAME|N\/A|VALUE|REF)/.test(String(v[0]))));
+
+  tulis(',');
+  if (adaError()) {
+    tulis(';');
+    if (adaError()) {
+      throw new Error('Formula List_Prodi masih menampilkan error. Periksa nama kolom di List_Akreditasi ' +
+        '(harus: ' + need.join(', ') + ').');
     }
-    const range = prodi.getRange(2, col, totalRows - 1, 1);
-    range.clearContent();
-    range.setFormulas(formulas);
-    if (idx >= 3) range.setNumberFormat('d mmmm yyyy');
+  }
+
+  targets.forEach(([header]) => {
     try {
-      // Peringatan (bukan kunci) jika kolom formula diedit manual
-      range.protect().setDescription('Otomatis dari List_Akreditasi - jangan diketik manual').setWarningOnly(true);
+      prodi.getRange(2, pm[header], totalRows - 1, 1).protect().setDescription(DESKRIPSI).setWarningOnly(true);
     } catch (e) { /* abaikan */ }
   });
 }
