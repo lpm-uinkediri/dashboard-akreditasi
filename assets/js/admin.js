@@ -42,6 +42,10 @@ const Auth = (function () {
 
   function simpanInfo(result) {
     info = { spreadsheetUrl: (result && result.spreadsheetUrl) || '' };
+    if (!info.spreadsheetUrl) {
+      toast('Tombol "Buka Spreadsheet" belum tersedia: deployment DATA di Apps Script belum memakai Code.gs terbaru ' +
+        '(Deploy > Manage deployments > Edit > New version).', 'warn');
+    }
     try { sessionStorage.setItem(KEY_INFO, JSON.stringify(info)); } catch (e) { /* abaikan */ }
     terapkan();
   }
