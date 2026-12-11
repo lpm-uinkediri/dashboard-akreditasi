@@ -132,7 +132,7 @@ function doPost(e) {
   try {
     const email = verifyAdmin_(body.idToken);
     const handlers = {
-      login: () => ({ email: email }),
+      login: () => ({ email: email, spreadsheetUrl: urlSpreadsheet_() }),
       save: () => saveRecord_(body.sheet, body.row, body.sig, body.data),
       delete: () => deleteRecord_(body.sheet, body.row, body.sig),
       saveProdi: () => saveProdi_(body.row, body.sig, body.data),
@@ -150,6 +150,10 @@ function doPost(e) {
     lock.waitLock(30000);
     try {
       const result = fn();
+      if (['save', 'delete', 'saveProdi', 'deleteProdi'].indexOf(body.action) !== -1) {
+        const sh = body.sheet || SH.PRODI;
+        if (sh === SH.PRODI || sh === SH.AKRED) sinkronkanListProdi_();
+      }
       SpreadsheetApp.flush();
       clearCache_();
       return json_({ ok: true, result: result, data: getAllData_() });
@@ -283,6 +287,12 @@ function ss_() {
   const id = PropertiesService.getScriptProperties().getProperty('SPREADSHEET_ID');
   if (!id) throw new Error('Aplikasi belum di-setup. Jalankan setupAplikasi() dari editor Apps Script.');
   return SpreadsheetApp.openById(id);
+}
+
+/** URL spreadsheet data (hanya dikirim ke admin yang sudah login). */
+function urlSpreadsheet_() {
+  const id = PropertiesService.getScriptProperties().getProperty('SPREADSHEET_ID');
+  return id ? 'https://docs.google.com/spreadsheets/d/' + id + '/edit' : '';
 }
 
 function getAllData_() {
@@ -733,8 +743,8 @@ function setupAplikasi() {
   normalisasiTanggal_(newSS.getSheetByName(SH.AKRED_PT), ['Tahun Mulai', 'Tahun Berakhir']);
   normalisasiTanggal_(newSS.getSheetByName(SH.INFO_PT), ['Tanggal Pendirian']);
 
-  // 6. Formula native pengganti DAPATKAN_KOLOM_TERBARU di List_Prodi
-  pasangFormulaProdi_(newSS);
+  // 6. Isi kolom SK Terbaru/Predikat/Tanggal di List_Prodi (pengganti DAPATKAN_KOLOM_TERBARU)
+  sinkronkanListProdi_(newSS);
 
   // 7. Sheet Mitra_Banner
   buatSheetBanner_(newSS, bannerFolder);
@@ -788,86 +798,80 @@ function normalisasiTanggal_(sheet, fields) {
 }
 
 /**
- * List_Prodi kolom SK Terbaru / Predikat / Tanggal Berlaku / Tanggal Berakhir diisi
- * formula bawaan: cari baris List_Akreditasi dengan kode yang sama dan tanggal
- * berakhir valid, ambil yang Tahun Mulai paling baru. Otomatis ikut berubah saat
- * List_Akreditasi diubah (berbeda dengan fungsi kustom lama).
+ * List_Prodi kolom SK Terbaru / Predikat / Tanggal Berlaku / Tanggal Berakhir
+ * diisi oleh skrip (bukan formula Sheets) dengan logika yang sama seperti
+ * dashboard: ambil baris List_Akreditasi dengan kode yang sama dan tanggal
+ * berakhir yang terbaca, urutkan Tahun Mulai terbaru lalu Tahun Berakhir terbaru.
  *
- * Formula tidak memakai array literal {...} dan TRUE/FALSE agar aman di locale
- * Indonesia. Pemisah argumen dicoba "," lalu ";" bila Sheets menampilkan #ERROR!.
+ * Kenapa bukan formula: formula FILTER/ISNUMBER gagal bila tanggal di
+ * List_Akreditasi tersimpan sebagai teks atau hasil formula, dan pemisah
+ * argumennya bergantung locale. Skrip membaca tanggal dalam format apa pun.
+ *
+ * Dijalankan otomatis: saat setup, setiap data diubah lewat aplikasi, dan
+ * setiap spreadsheet diedit manual (trigger onSheetChange_).
  */
-function pasangFormulaProdi_(ss) {
+function sinkronkanListProdi_(ss) {
+  ss = ss || ss_();
   const prodi = ss.getSheetByName(SH.PRODI);
   const akred = ss.getSheetByName(SH.AKRED);
+  if (!prodi || !akred) return;
   const pm = headerMap_(prodi);
-  const am = headerMap_(akred);
-  const L = c => columnLetter_(c);
-  const need = ['Nama PT/Program Studi', 'Nomor SK', 'Hasil Akreditasi', 'Tahun Mulai', 'Tahun Berakhir'];
-  need.forEach(h => { if (!am[h]) throw new Error('Kolom "' + h + '" tidak ada di ' + SH.AKRED); });
   if (!pm['Code']) throw new Error('Kolom "Code" tidak ada di ' + SH.PRODI);
 
-  // Blok kolom List_Akreditasi yang mencakup semua kolom yang dibutuhkan
-  const cols = need.map(h => am[h]);
-  const c1 = Math.min.apply(null, cols), c2 = Math.max.apply(null, cols);
-  const blok = `${SH.AKRED}!$${L(c1)}$2:$${L(c2)}`;
-  const kol = h => `${SH.AKRED}!$${L(am[h])}$2:$${L(am[h])}`;
-  const rel = h => am[h] - c1 + 1; // posisi kolom di dalam blok
+  // Kelompokkan riwayat per kode prodi
+  const perKode = {};
+  readSheet_(akred).forEach(a => {
+    const k = norm_(a['Nama PT/Program Studi']);
+    if (!k || !a._iso['Tahun Berakhir']) return;
+    (perKode[k] = perKode[k] || []).push(a);
+  });
+  Object.keys(perKode).forEach(k => perKode[k].sort((a, b) =>
+    String(b._iso['Tahun Mulai'] || '').localeCompare(String(a._iso['Tahun Mulai'] || '')) ||
+    String(b._iso['Tahun Berakhir'] || '').localeCompare(String(a._iso['Tahun Berakhir'] || ''))));
 
-  const targets = [
-    ['SK Terbaru', 'Nomor SK', '"Tidak ditemukan"'],
-    ['Predikat', 'Hasil Akreditasi', '""'],
-    ['Tanggal Berlaku', 'Tahun Mulai', '""'],
-    ['Tanggal Berakhir', 'Tahun Berakhir', '""']
-  ].filter(t => pm[t[0]]);
-
-  const keyL = L(pm['Code']);
-  const totalRows = Math.max(prodi.getLastRow() + 150, 200);
-  if (prodi.getMaxRows() < totalRows) prodi.insertRowsAfter(prodi.getMaxRows(), totalRows - prodi.getMaxRows());
-
-  const rumus = (r, ambil, fallback, sep) => {
-    const j = (...a) => a.join(sep);
-    const filter = `FILTER(${j(blok, `TRIM(${kol('Nama PT/Program Studi')})=TRIM($${keyL}${r})`, `ISNUMBER(${kol('Tahun Berakhir')})`)})`;
-    const sortn = `SORTN(${j(filter, 1, 0, rel('Tahun Mulai'), 0, rel('Tahun Berakhir'), 0)})`;
-    return `=IF(${j(`$${keyL}${r}=""`, '""', `IFERROR(${j(`INDEX(${j(sortn, 1, rel(ambil))})`, fallback)})`)})`;
+  const lastRow = prodi.getLastRow();
+  if (lastRow < 2) return;
+  const n = lastRow - 1;
+  const kodes = prodi.getRange(2, pm['Code'], n, 1).getDisplayValues();
+  const keDate = iso => {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || '');
+    return m ? new Date(+m[1], +m[2] - 1, +m[3]) : '';
   };
 
-  // Hapus proteksi lama agar tidak menumpuk saat diperbaiki ulang
+  const kolom = [
+    ['SK Terbaru', a => (a ? a['Nomor SK'] : 'Tidak ditemukan')],
+    ['Predikat', a => (a ? a['Hasil Akreditasi'] : '')],
+    ['Tanggal Berlaku', a => (a ? keDate(a._iso['Tahun Mulai']) : '')],
+    ['Tanggal Berakhir', a => (a ? keDate(a._iso['Tahun Berakhir']) : '')]
+  ].filter(k => pm[k[0]]);
+
   const DESKRIPSI = 'Otomatis dari List_Akreditasi - jangan diketik manual';
-  prodi.getProtections(SpreadsheetApp.ProtectionType.RANGE).forEach(p => {
-    if (p.getDescription() === DESKRIPSI) p.remove();
-  });
-
-  const tulis = (sep) => {
-    targets.forEach(([header, ambil, fallback]) => {
-      const col = pm[header];
-      const formulas = [];
-      for (let r = 2; r <= totalRows; r++) formulas.push([rumus(r, ambil, fallback, sep)]);
-      const range = prodi.getRange(2, col, totalRows - 1, 1);
-      range.clearContent();
-      range.setFormulas(formulas);
-      if (/Tanggal/.test(header)) range.setNumberFormat('d mmmm yyyy');
+  kolom.forEach(([header, ambil]) => {
+    const vals = kodes.map(([kode]) => {
+      if (!String(kode).trim()) return [''];
+      const list = perKode[norm_(kode)];
+      return [ambil(list ? list[0] : null)];
     });
-    SpreadsheetApp.flush();
-  };
-
-  const adaError = () => targets.some(([header]) =>
-    prodi.getRange(2, pm[header], Math.min(totalRows - 1, 60), 1).getDisplayValues()
-      .some(v => /^#(ERROR|NAME|N\/A|VALUE|REF)/.test(String(v[0]))));
-
-  tulis(',');
-  if (adaError()) {
-    tulis(';');
-    if (adaError()) {
-      throw new Error('Formula List_Prodi masih menampilkan error. Periksa nama kolom di List_Akreditasi ' +
-        '(harus: ' + need.join(', ') + ').');
-    }
-  }
-
-  targets.forEach(([header]) => {
-    try {
-      prodi.getRange(2, pm[header], totalRows - 1, 1).protect().setDescription(DESKRIPSI).setWarningOnly(true);
-    } catch (e) { /* abaikan */ }
+    const col = pm[header];
+    // Bersihkan sisa formula lama di bawah data
+    const max = prodi.getMaxRows();
+    if (max > lastRow) prodi.getRange(lastRow + 1, col, max - lastRow, 1).clearContent();
+    const range = prodi.getRange(2, col, n, 1);
+    range.setValues(vals);
+    if (/Tanggal/.test(header)) range.setNumberFormat('d mmmm yyyy');
   });
+
+  // Proteksi peringatan (sekali saja)
+  try {
+    const ada = prodi.getProtections(SpreadsheetApp.ProtectionType.RANGE)
+      .filter(p => p.getDescription() === DESKRIPSI);
+    if (!ada.length) {
+      kolom.forEach(([header]) => {
+        prodi.getRange(2, pm[header], prodi.getMaxRows() - 1, 1).protect()
+          .setDescription(DESKRIPSI).setWarningOnly(true);
+      });
+    }
+  } catch (e) { /* abaikan */ }
 }
 
 function buatSheetBanner_(ss, bannerFolder) {
@@ -903,9 +907,29 @@ function pasangTrigger_() {
   ScriptApp.newTrigger('onSheetChange_').forSpreadsheet(ssId).onChange().create();
 }
 
-/** Trigger: edit manual di spreadsheet -> cache dibersihkan agar aplikasi langsung menampilkan data baru. */
-function onSheetChange_() {
+/**
+ * Trigger: edit manual di spreadsheet -> kolom otomatis List_Prodi diperbarui
+ * dan cache dibersihkan agar aplikasi langsung menampilkan data baru.
+ */
+function onSheetChange_(e) {
   clearCache_();
+  const nama = e && e.range ? e.range.getSheet().getName() : '';
+  if (nama && nama !== SH.PRODI && nama !== SH.AKRED) return;
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(20000)) return;
+  try {
+    sinkronkanListProdi_();
+  } catch (err) {
+    console.warn('Sinkron List_Prodi gagal: ' + err);
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/** Jalankan dari editor jika trigger onSheetChange_ hilang dari menu Triggers. */
+function pasangUlangTrigger() {
+  pasangTrigger_();
+  console.log('Trigger onSheetChange_ (On edit & On change) sudah dipasang.');
 }
 
 /** Jalankan dari editor untuk memeriksa konfigurasi setelah setup. */
@@ -920,10 +944,14 @@ function cekKonfigurasi() {
   return msg;
 }
 
-/** Pasang ulang formula List_Prodi (mis. bila tidak sengaja terhapus saat edit manual). */
+/**
+ * Isi ulang kolom SK Terbaru / Predikat / Tanggal Berlaku / Tanggal Berakhir di
+ * List_Prodi dari List_Akreditasi. Jalankan dari editor jika isinya terlihat salah.
+ */
 function perbaikiFormulaProdi() {
-  pasangFormulaProdi_(ss_());
+  sinkronkanListProdi_(ss_());
   clearCache_();
+  console.log('Kolom otomatis List_Prodi sudah diperbarui.');
 }
 
 // =====================================================================
