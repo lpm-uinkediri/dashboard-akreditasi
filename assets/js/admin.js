@@ -15,6 +15,8 @@
 const Auth = (function () {
   const KEY = 'akreditasi_token';
   const KEY_RUTE = 'akreditasi_rute_sebelum_login';
+  const KEY_INFO = 'akreditasi_admin_info';
+  let info = {};
   let token = null;
   let payload = null;
 
@@ -32,6 +34,16 @@ const Auth = (function () {
     const admin = valid();
     document.body.classList.toggle('is-admin', admin);
     document.getElementById('admin-email').textContent = admin ? payload.email : '';
+    const link = document.getElementById('link-spreadsheet');
+    const url = admin && info.spreadsheetUrl ? info.spreadsheetUrl : '';
+    link.href = url || '#';
+    link.classList.toggle('d-none', !url);
+  }
+
+  function simpanInfo(result) {
+    info = { spreadsheetUrl: (result && result.spreadsheetUrl) || '' };
+    try { sessionStorage.setItem(KEY_INFO, JSON.stringify(info)); } catch (e) { /* abaikan */ }
+    terapkan();
   }
 
   function simpan(t) {
@@ -41,8 +53,8 @@ const Auth = (function () {
   }
 
   function hapus() {
-    token = null; payload = null;
-    try { sessionStorage.removeItem(KEY); } catch (e) { /* abaikan */ }
+    token = null; payload = null; info = {};
+    try { sessionStorage.removeItem(KEY); sessionStorage.removeItem(KEY_INFO); } catch (e) { /* abaikan */ }
     terapkan();
   }
 
@@ -60,6 +72,7 @@ const Auth = (function () {
       if (valid()) {
         // Pastikan token diterima server
         Api.post('login').then(out => {
+          simpanInfo(out.result);
           toast('Berhasil masuk sebagai ' + out.result.email);
           renderUlang();
         }).catch(err => { hapus(); toast(err.message, 'error'); });
@@ -72,7 +85,12 @@ const Auth = (function () {
     let t = null;
     try { t = sessionStorage.getItem(KEY); } catch (e) { /* abaikan */ }
     if (t) { token = t; payload = decode(t); if (!valid()) hapus(); }
+    try { info = JSON.parse(sessionStorage.getItem(KEY_INFO) || '{}'); } catch (e) { info = {}; }
     terapkan();
+    // Sesi lama tanpa info (mis. sebelum fitur ini ada): ambil dari server
+    if (valid() && !info.spreadsheetUrl) {
+      Api.post('login').then(out => simpanInfo(out.result)).catch(err => { if (err.auth) hapus(); });
+    }
   }
 
   function status(msg, jenis) {

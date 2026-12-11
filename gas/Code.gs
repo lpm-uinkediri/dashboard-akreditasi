@@ -132,7 +132,7 @@ function doPost(e) {
   try {
     const email = verifyAdmin_(body.idToken);
     const handlers = {
-      login: () => ({ email: email }),
+      login: () => ({ email: email, spreadsheetUrl: urlSpreadsheet_() }),
       save: () => saveRecord_(body.sheet, body.row, body.sig, body.data),
       delete: () => deleteRecord_(body.sheet, body.row, body.sig),
       saveProdi: () => saveProdi_(body.row, body.sig, body.data),
@@ -287,6 +287,12 @@ function ss_() {
   const id = PropertiesService.getScriptProperties().getProperty('SPREADSHEET_ID');
   if (!id) throw new Error('Aplikasi belum di-setup. Jalankan setupAplikasi() dari editor Apps Script.');
   return SpreadsheetApp.openById(id);
+}
+
+/** URL spreadsheet data (hanya dikirim ke admin yang sudah login). */
+function urlSpreadsheet_() {
+  const id = PropertiesService.getScriptProperties().getProperty('SPREADSHEET_ID');
+  return id ? 'https://docs.google.com/spreadsheets/d/' + id + '/edit' : '';
 }
 
 function getAllData_() {

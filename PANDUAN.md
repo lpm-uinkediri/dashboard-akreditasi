@@ -38,7 +38,7 @@ Ikuti [`gas/PANDUAN-GAS.md`](gas/PANDUAN-GAS.md) bagian 2–6. Ringkasnya:
 
 - Dashboard, Akreditasi PT, Detail Prodi, dan Instrumen tampil untuk semua pengunjung.
 - Klik **Masuk Admin** → **Masuk dengan Akun Google LPM**. Halaman Google/Apps Script terbuka; setelah tampil "Berhasil masuk", klik **Lanjutkan ke aplikasi**. Akun selain admin akan ditolak.
-- Setelah masuk, tombol **Tambah / Edit / Hapus** dan menu **Banner Mitra** muncul. Sesi berlaku 8 jam atau sampai tab ditutup.
+- Setelah masuk, tombol **Tambah / Edit / Hapus**, menu **Banner Mitra**, dan tombol **Buka Spreadsheet** (di sidebar) muncul. Tombol ini membuka spreadsheet data untuk diisi/diubah langsung; perubahannya tampil di aplikasi dalam ±1 menit. Sesi berlaku 8 jam atau sampai tab ditutup.
 - Jika browser login dengan beberapa akun Google kampus, gunakan jendela **Samaran/Incognito** atau profil browser terpisah khusus akun LPM.
 - Di Chrome/Edge, tombol **Instal Aplikasi** muncul di sidebar. Di iPhone: Safari → Bagikan → *Tambah ke Layar Utama*.
 
