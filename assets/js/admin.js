@@ -1,24 +1,21 @@
 /**
  * FITUR ADMIN
- * - Auth : login lewat deployment LOGIN Apps Script (akun Google kampus).
- *          Password diketik di halaman Google; server hanya menerbitkan
- *          token sesi untuk email admin (lpm@uinkediri.ac.id).
+ * - Auth : login username & password (akun di sheet "Akun").
  * - Admin: form tambah/ubah/hapus data + pengaturan banner mitra.
  */
 
 // =====================================================================
-// 1. AUTENTIKASI
+// 1. AUTENTIKASI (username & password)
 // =====================================================================
-// Tombol masuk membuka deployment LOGIN Apps Script (Google meminta login akun
-// kampus seperti biasa). Setelah dicek sebagai admin, pengguna kembali ke
-// aplikasi dengan token sesi di #login=... yang lalu disimpan di sessionStorage.
+// Server memeriksa username/password di sheet "Akun", lalu menerbitkan token
+// sesi bertanda tangan. Token disimpan di sessionStorage (hilang saat tab
+// ditutup) dan otomatis tidak berlaku bila password diganti/akun dinonaktifkan.
 const Auth = (function () {
   const KEY = 'akreditasi_token';
-  const KEY_RUTE = 'akreditasi_rute_sebelum_login';
   const KEY_INFO = 'akreditasi_admin_info';
-  let info = {};
   let token = null;
   let payload = null;
+  let info = {};
 
   function decode(t) {
     try {
@@ -33,22 +30,17 @@ const Auth = (function () {
   function terapkan() {
     const admin = valid();
     document.body.classList.toggle('is-admin', admin);
-    document.getElementById('admin-email').textContent = admin ? payload.email : '';
+    document.getElementById('admin-email').textContent = admin ? (info.nama || payload.n || payload.u) + ' (' + payload.u + ')' : '';
     const link = document.getElementById('link-spreadsheet');
     const url = admin && info.spreadsheetUrl ? info.spreadsheetUrl : '';
     link.href = url || '#';
     link.classList.toggle('d-none', !url);
   }
 
-  function simpanInfo(result) {
-    info = { spreadsheetUrl: (result && result.spreadsheetUrl) || '' };
-    try { sessionStorage.setItem(KEY_INFO, JSON.stringify(info)); } catch (e) { /* abaikan */ }
-    terapkan();
-  }
-
-  function simpan(t) {
+  function simpan(t, result) {
     token = t; payload = decode(t);
-    try { sessionStorage.setItem(KEY, t); } catch (e) { /* abaikan */ }
+    info = { nama: (result && result.nama) || '', username: (result && result.username) || '', spreadsheetUrl: (result && result.spreadsheetUrl) || '' };
+    try { sessionStorage.setItem(KEY, t); sessionStorage.setItem(KEY_INFO, JSON.stringify(info)); } catch (e) { /* abaikan */ }
     terapkan();
   }
 
@@ -58,38 +50,16 @@ const Auth = (function () {
     terapkan();
   }
 
-  function urlKembali() { return location.origin + location.pathname; }
-
-  /** Dipanggil saat aplikasi dimuat: tangkap token dari #login=..., atau pulihkan sesi. */
+  /** Dipanggil saat aplikasi dimuat: pulihkan sesi dari tab ini, lalu cek ke server. */
   function restore() {
-    const m = /^#login=([^&]+)/.exec(location.hash);
-    if (m) {
-      const t = decodeURIComponent(m[1]);
-      let rute = '#/prodi';
-      try { rute = sessionStorage.getItem(KEY_RUTE) || rute; sessionStorage.removeItem(KEY_RUTE); } catch (e) { /* abaikan */ }
-      history.replaceState(null, '', urlKembali() + rute);
-      simpan(t);
-      if (valid()) {
-        // Pastikan token diterima server
-        Api.post('login').then(out => {
-          simpanInfo(out.result);
-          toast('Berhasil masuk sebagai ' + out.result.email);
-          renderUlang();
-        }).catch(err => { hapus(); toast(err.message, 'error'); });
-      } else {
-        hapus();
-        toast('Token login tidak valid. Silakan coba lagi.', 'error');
-      }
-      return;
-    }
     let t = null;
-    try { t = sessionStorage.getItem(KEY); } catch (e) { /* abaikan */ }
+    try { t = sessionStorage.getItem(KEY); info = JSON.parse(sessionStorage.getItem(KEY_INFO) || '{}'); } catch (e) { info = {}; }
     if (t) { token = t; payload = decode(t); if (!valid()) hapus(); }
-    try { info = JSON.parse(sessionStorage.getItem(KEY_INFO) || '{}'); } catch (e) { info = {}; }
     terapkan();
-    // Sesi lama tanpa info (mis. sebelum fitur ini ada): ambil dari server
-    if (valid() && !info.spreadsheetUrl) {
-      Api.post('login').then(out => simpanInfo(out.result)).catch(err => { if (err.auth) hapus(); });
+    if (valid()) {
+      Api.post('whoami').then(out => simpan(token, out.result)).catch(err => {
+        if (err.auth) { hapus(); toast(err.message, 'warn'); renderUlang(); }
+      });
     }
   }
 
@@ -100,33 +70,58 @@ const Auth = (function () {
   }
 
   function login() {
-    document.getElementById('login-admin-email').textContent = APP_CONFIG.ADMIN_EMAIL;
-    const btn = document.getElementById('btn-login-google');
-    const loginUrl = APP_CONFIG.LOGIN_URL || '';
-    if (!loginUrl || loginUrl.indexOf('GANTI') !== -1) {
-      status('LOGIN_URL belum diisi di assets/js/config.js', 'danger');
-      btn.classList.add('disabled');
-    } else {
-      status('');
-      btn.classList.remove('disabled');
-      btn.href = loginUrl + (loginUrl.indexOf('?') === -1 ? '?' : '&') +
-        'action=login&return=' + encodeURIComponent(urlKembali());
-      btn.onclick = () => {
-        try { sessionStorage.setItem(KEY_RUTE, location.hash || '#/prodi'); } catch (e) { /* abaikan */ }
-        status('Membuka halaman login Google...', 'muted');
-      };
-    }
-    bootstrap.Modal.getOrCreateInstance(document.getElementById('loginModal')).show();
+    status('');
+    document.getElementById('login-password').value = '';
+    const modalEl = document.getElementById('loginModal');
+    bootstrap.Modal.getOrCreateInstance(modalEl).show();
+    modalEl.addEventListener('shown.bs.modal', () => {
+      const u = document.getElementById('login-username');
+      (u.value ? document.getElementById('login-password') : u).focus();
+    }, { once: true });
   }
+
+  async function kirimLogin(e) {
+    e.preventDefault();
+    const username = document.getElementById('login-username').value.trim();
+    const password = document.getElementById('login-password').value;
+    if (!username || !password) { status('Username dan password wajib diisi.', 'danger'); return; }
+    const btn = document.getElementById('login-submit');
+    btn.disabled = true;
+    document.getElementById('login-spinner').classList.remove('d-none');
+    status('Memeriksa akun...', 'muted');
+    try {
+      const out = await Api.post('login', { username: username, password: password });
+      simpan(out.result.token, out.result);
+      document.getElementById('login-password').value = '';
+      bootstrap.Modal.getOrCreateInstance(document.getElementById('loginModal')).hide();
+      toast('Selamat datang, ' + (out.result.nama || out.result.username) + '.');
+      renderUlang();
+    } catch (err) {
+      status(err.message, 'danger');
+      document.getElementById('login-password').select();
+    } finally {
+      btn.disabled = false;
+      document.getElementById('login-spinner').classList.add('d-none');
+    }
+  }
+
+  document.getElementById('login-form').addEventListener('submit', kirimLogin);
+  document.getElementById('login-toggle-pass').addEventListener('click', () => {
+    const inp = document.getElementById('login-password');
+    const tampil = inp.type === 'password';
+    inp.type = tampil ? 'text' : 'password';
+    document.querySelector('#login-toggle-pass i').className = 'fa-solid ' + (tampil ? 'fa-eye-slash' : 'fa-eye');
+  });
 
   function logout(diam) {
     hapus();
     if (!diam) toast('Anda telah keluar dari mode admin.');
-    if (location.hash.indexOf('#/banner') === 0) location.hash = '#/prodi';
+    if (/^#\/(banner|akun)/.test(location.hash)) location.hash = '#/prodi';
   }
 
   return {
     token: () => token,
+    username: () => (payload ? payload.u : ''),
     isAdmin: valid,
     restore: restore,
     login: login,
@@ -207,6 +202,17 @@ const FORMS = {
       { name: 'Sumber Instrumen', label: 'Tautan', type: 'url', col: 12 }
     ]
   },
+  akun: {
+    judul: 'Akun Admin', sheet: 'Akun', aksi: 'saveAkun',
+    fields: (rec) => [
+      { name: 'Username', label: 'Username', required: true, col: 6,
+        help: '3–30 karakter: huruf, angka, titik, garis bawah, atau minus.' },
+      { name: 'Nama', label: 'Nama', col: 6 },
+      { name: 'Password', label: rec ? 'Password baru' : 'Password', type: 'password', required: !rec, col: 12,
+        help: rec ? 'Kosongkan jika tidak ingin mengganti password. Minimal 6 karakter.' : 'Minimal 6 karakter.' },
+      { name: 'Aktif', label: 'Akun aktif', type: 'toggle', col: 12 }
+    ]
+  },
   banner: {
     judul: 'Mitra (Banner)', sheet: 'Mitra_Banner', aksi: 'saveBanner',
     fields: () => [
@@ -257,6 +263,9 @@ const Admin = (function () {
       case 'date':
         input = `<input type="date" class="form-control" id="${id}" name="${esc(f.name)}" value="${esc(val)}"${req}>`;
         break;
+      case 'password':
+        input = `<input type="password" class="form-control" id="${id}" name="${esc(f.name)}" value="" autocomplete="new-password" minlength="6"${req}>`;
+        break;
       case 'number':
         input = `<input type="number" class="form-control" id="${id}" name="${esc(f.name)}" value="${esc(val)}" min="0" step="1"${req}>`;
         break;
@@ -294,7 +303,7 @@ const Admin = (function () {
     if (!Auth.ensure()) return;
     const def = FORMS[kind];
     ctx = { kind: kind, rec: rec || null, gambar: null };
-    const fields = def.fields();
+    const fields = def.fields(rec);
     document.getElementById('formModalLabel').innerHTML =
       `<i class="fa-solid ${rec ? 'fa-pen' : 'fa-plus'} text-primary me-2"></i>${rec ? 'Ubah' : 'Tambah'} ${esc(def.judul)}`;
     document.getElementById('form-fields').innerHTML = fields.map(f => htmlField(f, nilaiAwal(f, rec, preset))).join('');
@@ -388,7 +397,7 @@ const Admin = (function () {
     const def = FORMS[ctx.kind];
     const data = {};
     const kosong = [];
-    def.fields().forEach(f => {
+    def.fields(ctx.rec).forEach(f => {
       if (f.type === 'image') return;
       const el = document.getElementById(idField(f.name));
       if (!el) return;
@@ -398,6 +407,7 @@ const Admin = (function () {
       data[f.name] = v;
     });
     if (kosong.length) throw new Error('Lengkapi isian: ' + kosong.join(', '));
+    if (data['Password'] && data['Password'].length < 6) throw new Error('Password minimal 6 karakter.');
     if (data['Tahun Mulai'] && data['Tahun Berakhir'] && data['Tahun Berakhir'] < data['Tahun Mulai']) {
       throw new Error('Tanggal "Berlaku Sampai" tidak boleh sebelum "Berlaku Mulai".');
     }
@@ -419,8 +429,15 @@ const Admin = (function () {
     try {
       const out = await Api.post(def.aksi, payload);
       terapkanDataBaru(out.data);
+      if (out.akun) { akunList = out.akun; renderAkunPage(true); }
       bootstrap.Modal.getOrCreateInstance(document.getElementById('formModal')).hide();
       toast('Data berhasil disimpan.');
+      if (ctx.kind === 'akun' && out.result && out.result.diriSendiri && out.result.passwordDiganti) {
+        Auth.logout(true);
+        toast('Password Anda telah diganti. Silakan masuk dengan password baru.', 'warn');
+        Auth.login();
+        return;
+      }
       if (ctx.kind === 'prodi' && halamanAktif.page === 'detail') goToPage('detail', { id: data['Code'] });
     } catch (err) {
       tanganiGalat(err, false);
@@ -443,6 +460,7 @@ const Admin = (function () {
       const sheet = rec.__sheet;
       const out = await Api.post(aksi, { sheet: sheet, row: rec._row, sig: rec._sig });
       terapkanDataBaru(out.data);
+      if (out.akun) { akunList = out.akun; renderAkunPage(true); }
       toast('Data berhasil dihapus.');
       if (setelah) setelah(out);
     } catch (err) {
@@ -454,7 +472,10 @@ const Admin = (function () {
 
   function rec(el) {
     const sheet = el.getAttribute('data-sheet');
-    const r = Store.record(sheet, el.getAttribute('data-row'));
+    const row = el.getAttribute('data-row');
+    const r = sheet === 'Akun'
+      ? (akunList || []).find(a => String(a._row) === String(row)) || null
+      : Store.record(sheet, row);
     if (r) r.__sheet = sheet;
     return r;
   }
@@ -481,6 +502,43 @@ const Admin = (function () {
           <td class="text-center">
             <button type="button" class="btn btn-outline-secondary btn-admin" data-act="edit-banner" data-sheet="Mitra_Banner" data-row="${r._row}"><i class="fa-solid fa-pen"></i> Edit</button>
             <button type="button" class="btn btn-outline-danger btn-admin" data-act="del-banner" data-sheet="Mitra_Banner" data-row="${r._row}"><i class="fa-solid fa-trash"></i> Hapus</button>
+          </td>
+        </tr>`;
+    }).join('');
+  }
+
+  // -------------------------------------------------------------------
+  // Halaman kelola akun
+  // -------------------------------------------------------------------
+  let akunList = null;
+
+  async function renderAkunPage(dariCache) {
+    const tbody = document.getElementById('body-akun');
+    if (!dariCache || !akunList) {
+      if (!akunList) tbody.innerHTML = '<tr><td colspan="5" class="text-center py-4 text-muted">Memuat daftar akun...</td></tr>';
+      try {
+        akunList = (await Api.post('listAkun')).result;
+      } catch (err) {
+        if (err.auth) { Auth.logout(true); Auth.login(); }
+        tbody.innerHTML = '<tr><td colspan="5" class="text-center py-4 text-danger">' + esc(err.message) + '</td></tr>';
+        return;
+      }
+    }
+    if (!akunList.length) {
+      tbody.innerHTML = '<tr><td colspan="5" class="text-center py-4 text-muted">Belum ada akun.</td></tr>';
+      return;
+    }
+    const saya = String(Auth.username()).toLowerCase();
+    tbody.innerHTML = akunList.map((a, i) => {
+      const diriSendiri = String(a.Username).toLowerCase() === saya;
+      return `<tr>
+          <td class="text-center text-muted fw-bold">${i + 1}</td>
+          <td><span class="fw-bold text-dark">${esc(a.Username)}</span>${diriSendiri ? ' <span class="badge bg-primary ms-1">Anda</span>' : ''}</td>
+          <td>${esc(a.Nama || '-')}</td>
+          <td class="text-center">${a.Aktif === 'Ya' ? '<span class="badge bg-success">Aktif</span>' : '<span class="badge bg-secondary">Nonaktif</span>'}</td>
+          <td class="text-center">
+            <button type="button" class="btn btn-outline-secondary btn-admin" data-act="edit-akun" data-sheet="Akun" data-row="${a._row}"><i class="fa-solid fa-pen"></i> ${diriSendiri ? 'Ganti Password' : 'Edit'}</button>
+            ${diriSendiri ? '' : `<button type="button" class="btn btn-outline-danger btn-admin" data-act="del-akun" data-sheet="Akun" data-row="${a._row}"><i class="fa-solid fa-trash"></i> Hapus</button>`}
           </td>
         </tr>`;
     }).join('');
@@ -522,6 +580,10 @@ const Admin = (function () {
       case 'edit-instrumen': return bukaForm('instrumen', rec(el));
       case 'del-instrumen': { const r = rec(el); return hapus('delete', r, `Hapus instrumen "${r ? r['Lembaga Akreditasi'] : ''}"?`); }
 
+      case 'add-akun': return bukaForm('akun', null);
+      case 'edit-akun': return bukaForm('akun', rec(el));
+      case 'del-akun': { const r = rec(el); return hapus('deleteAkun', r, `Hapus akun "${r ? r.Username : ''}"? Akun ini tidak bisa lagi masuk ke aplikasi.`); }
+
       case 'add-banner': return bukaForm('banner', null);
       case 'edit-banner': return bukaForm('banner', rec(el));
       case 'del-banner': { const r = rec(el); return hapus('deleteBanner', r, `Hapus mitra "${r ? r['Nama'] : ''}" dari banner? Gambarnya di folder Banner Mitra ikut dibuang ke sampah.`); }
@@ -530,7 +592,7 @@ const Admin = (function () {
 
   document.getElementById('admin-form').addEventListener('submit', simpan);
 
-  return { handle: handle, renderBannerPage: renderBannerPage };
+  return { handle: handle, renderBannerPage: renderBannerPage, renderAkunPage: () => renderAkunPage(false) };
 })();
 
 // Diekspos ke window agar bisa dideteksi app.js

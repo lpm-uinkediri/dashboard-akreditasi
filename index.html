@@ -63,6 +63,9 @@
         <li class="nav-banner admin-only">
           <a href="#/banner"><i class="fa-solid fa-images fa-fw"></i> Banner Mitra</a>
         </li>
+        <li class="nav-akun admin-only">
+          <a href="#/akun"><i class="fa-solid fa-users-gear fa-fw"></i> Akun Admin</a>
+        </li>
       </ul>
 
       <!-- Area admin & instalasi -->
@@ -488,6 +491,47 @@
           </div>
         </div>
       </div>
+      <!-- Halaman khusus admin: kelola akun -->
+      <div id="page-akun" class="app-page">
+        <div class="top-header py-3 px-4 mb-4 d-flex justify-content-between align-items-center shadow-sm">
+          <div class="d-flex align-items-center">
+            <button class="btn btn-outline-secondary d-lg-none me-3" onclick="toggleSidebar()">
+              <i class="fa-solid fa-bars fs-5"></i>
+            </button>
+            <span class="fw-bold text-secondary text-uppercase mb-0 fs-6 fs-md-5">
+              <i class="fa-solid fa-users-gear me-2 text-primary"></i> Kelola Akun Admin
+            </span>
+          </div>
+        </div>
+        <div class="container-fluid px-4 pb-1">
+          <div class="alert alert-info border-0 shadow-sm rounded-3 mb-4 d-flex align-items-center">
+            <i class="fa-solid fa-circle-info fs-4 me-3"></i>
+            <div>Akun di sini dipakai untuk masuk sebagai admin. Akun juga bisa dikelola langsung di sheet <b>Akun</b> (tersembunyi) pada spreadsheet. Password tidak ditampilkan; isi kolom password hanya jika ingin menggantinya.</div>
+          </div>
+          <div class="table-container shadow-sm overflow-hidden">
+            <div class="p-3 bg-white border-bottom d-flex justify-content-between align-items-center">
+              <h6 class="m-0 fw-bold text-dark"><i class="fa-solid fa-list text-primary me-2"></i>Daftar Akun</h6>
+              <button class="btn btn-sm btn-success rounded-pill px-3 fw-semibold" data-act="add-akun"><i class="fa-solid fa-plus me-1"></i>Tambah Akun</button>
+            </div>
+            <div class="table-responsive">
+              <table class="table table-hover align-middle mb-0">
+                <thead class="table-light text-muted text-uppercase" style="font-size: 0.8rem;">
+                  <tr>
+                    <th width="6%" class="text-center">No</th>
+                    <th>Username</th>
+                    <th>Nama</th>
+                    <th width="12%" class="text-center">Status</th>
+                    <th width="20%" class="text-center">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody id="body-akun">
+                  <tr><td colspan="5" class="text-center py-4 text-muted">Memuat daftar akun...</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
     </div>
 
     <!-- ================= MODAL PRATINJAU DOKUMEN ================= -->
@@ -541,24 +585,38 @@
     <!-- ================= MODAL LOGIN ================= -->
     <div class="modal fade" id="loginModal" tabindex="-1" aria-hidden="true">
       <div class="modal-dialog modal-dialog-centered">
-        <div class="modal-content">
+        <form class="modal-content" id="login-form" autocomplete="on" novalidate>
           <div class="modal-header bg-light">
             <h5 class="modal-title fw-bold"><i class="fa-solid fa-lock text-primary me-2"></i>Masuk Admin</h5>
             <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
           </div>
-          <div class="modal-body text-center py-4">
-            <p class="text-muted small mb-3">Fitur tambah dan ubah data hanya untuk akun <b id="login-admin-email">lpm@uinkediri.ac.id</b>. Password diketik di halaman Google, bukan di aplikasi ini.</p>
-            <a id="btn-login-google" href="#" class="btn btn-primary rounded-pill px-4 fw-semibold">
-              <i class="fa-brands fa-google me-2"></i>Masuk dengan Akun Google LPM
-            </a>
-            <div id="login-status" class="small mt-3"></div>
-            <div class="alert alert-light border small text-start mt-3 mb-0">
-              <i class="fa-solid fa-circle-info text-primary me-1"></i>
-              Jika browser ini login dengan beberapa akun Google kampus, gunakan jendela <b>Samaran/Incognito</b>
-              atau profil browser terpisah yang hanya login akun LPM.
+          <div class="modal-body px-4 py-4">
+            <p class="text-muted small mb-3">Fitur tambah dan ubah data hanya untuk akun admin LPM.</p>
+            <div class="mb-3">
+              <label class="form-label fw-semibold small" for="login-username">Username</label>
+              <div class="input-group">
+                <span class="input-group-text bg-white"><i class="fa-solid fa-user text-muted"></i></span>
+                <input type="text" class="form-control" id="login-username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+              </div>
             </div>
+            <div class="mb-2">
+              <label class="form-label fw-semibold small" for="login-password">Password</label>
+              <div class="input-group">
+                <span class="input-group-text bg-white"><i class="fa-solid fa-key text-muted"></i></span>
+                <input type="password" class="form-control" id="login-password" name="password" autocomplete="current-password" required>
+                <button type="button" class="btn btn-outline-secondary" id="login-toggle-pass" title="Tampilkan password"><i class="fa-solid fa-eye"></i></button>
+              </div>
+            </div>
+            <div id="login-status" class="small mt-3"></div>
           </div>
-        </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Batal</button>
+            <button type="submit" class="btn btn-primary px-4" id="login-submit">
+              <span class="spinner-border spinner-border-sm me-1 d-none" id="login-spinner"></span>
+              <i class="fa-solid fa-right-to-bracket me-1"></i> Masuk
+            </button>
+          </div>
+        </form>
       </div>
     </div>
 

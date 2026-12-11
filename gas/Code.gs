@@ -3,30 +3,25 @@
  *  SISTEM INFORMASI AKREDITASI - LPM UIN SYEKH WASIL KEDIRI
  *  Backend Google Apps Script (API untuk frontend di GitHub Pages)
  * =====================================================================
- *  Cara pasang singkat (lengkapnya di PANDUAN.md):
+ *  Cara pasang singkat (lengkapnya di gas/PANDUAN-GAS.md):
  *   1. Login sebagai lpm@uinkediri.ac.id, buat proyek baru di
  *      script.google.com, tempel file ini sebagai Code.gs dan
  *      appsscript.json (Project Settings > tampilkan manifest).
- *   2. Periksa CONFIG.ALLOWED_RETURN_URLS di bawah.
- *   3. Jalankan fungsi setupAplikasi() SEKALI dari editor.
- *   4. Buat DUA deployment Web app (lihat gas/PANDUAN-GAS.md):
- *        a. Data  : Execute as "Me", Who has access "Anyone"
- *        b. Login : Execute as "User accessing the web app",
- *                   Who has access "Anyone within UIN Syekh Wasil Kediri"
- *   5. Salin kedua URL /exec ke assets/js/config.js di repo GitHub.
+ *   2. Jalankan fungsi setupAplikasi() SEKALI dari editor. Username dan
+ *      password admin pertama tampil di Execution log.
+ *   3. Deploy > New deployment > Web app
+ *        Execute as : Me      Who has access : Anyone
+ *   4. Salin URL /exec ke API_URL di assets/js/config.js (repo GitHub).
  * =====================================================================
  */
 
 const CONFIG = {
-  // Alamat aplikasi yang boleh menerima token login (awal URL).
-  // Mencegah token dikirim ke situs lain.
-  ALLOWED_RETURN_URLS: ['https://lpm-uinkediri.github.io/dashboard-akreditasi/'],
-
   // Lama sesi admin setelah login (jam)
   SESSION_HOURS: 8,
 
-  // Hanya email ini yang boleh menambah/mengubah/menghapus data.
-  ADMIN_EMAILS: ['lpm@uinkediri.ac.id'],
+  // Batas salah password berturut-turut sebelum akun dikunci sementara
+  MAX_GAGAL_LOGIN: 5,
+  KUNCI_MENIT: 15,
 
   // Spreadsheet lama (sumber data yang akan disalin saat setup).
   OLD_SPREADSHEET_ID: '16yVpxhZwvnLhJKGugKCcl1UQ1Mp5ONCYebJzDzNeMFw',
@@ -49,8 +44,10 @@ const SH = {
   INFO_PT: 'Informasi_PT',
   AKRED_PT: 'Akreditasi_PT',
   INSTRUMEN: 'Instrumen_Lembaga',
-  BANNER: 'Mitra_Banner'
+  BANNER: 'Mitra_Banner',
+  AKUN: 'Akun'
 };
+const AKUN_HEADERS = ['Username', 'Password', 'Nama', 'Aktif'];
 
 // Kolom yang boleh diubah lewat aplikasi + kolom kunci (penentu baris terisi).
 // Kolom yang berisi formula TIDAK pernah ditimpa oleh aplikasi.
@@ -112,12 +109,10 @@ const BANNER_AWAL = [
 function doGet(e) {
   const action = (e && e.parameter && e.parameter.action) || 'data';
   try {
-    if (action === 'login') return handleLogin_(e);
     if (action === 'data') return json_({ ok: true, data: getAllData_() });
     if (action === 'ping') return json_({ ok: true, time: new Date().toISOString() });
     return json_({ ok: false, error: 'Aksi tidak dikenal: ' + action });
   } catch (err) {
-    if (action === 'login') return halamanLogin_('Terjadi kesalahan', String(err.message || err), '', '');
     return json_({ ok: false, error: String(err.message || err) });
   }
 }
@@ -130,21 +125,28 @@ function doPost(e) {
     return json_({ ok: false, error: 'Format permintaan tidak valid.' });
   }
   try {
-    const email = verifyAdmin_(body.idToken);
+    // Login tidak butuh token
+    if (body.action === 'login') return json_({ ok: true, result: loginPassword_(body.username, body.password) });
+
+    const akun = verifyAdmin_(body.token || body.idToken);
     const handlers = {
-      login: () => ({ email: email, spreadsheetUrl: urlSpreadsheet_() }),
+      whoami: () => infoAkun_(akun),
+      listAkun: () => daftarAkun_(),
       save: () => saveRecord_(body.sheet, body.row, body.sig, body.data),
       delete: () => deleteRecord_(body.sheet, body.row, body.sig),
       saveProdi: () => saveProdi_(body.row, body.sig, body.data),
       deleteProdi: () => deleteProdi_(body.row, body.sig),
       saveBanner: () => saveBanner_(body.row, body.sig, body.data, body.image),
       deleteBanner: () => deleteBanner_(body.row, body.sig),
-      uploadDokumen: () => uploadDokumen_(body.file)
+      uploadDokumen: () => uploadDokumen_(body.file),
+      saveAkun: () => saveAkun_(akun, body.row, body.sig, body.data),
+      deleteAkun: () => deleteAkun_(akun, body.row, body.sig)
     };
     const fn = handlers[body.action];
     if (!fn) throw new Error('Aksi tidak dikenal: ' + body.action);
 
-    if (body.action === 'login') return json_({ ok: true, result: fn() });
+    // Aksi baca: tanpa kunci & tanpa data lengkap
+    if (body.action === 'whoami' || body.action === 'listAkun') return json_({ ok: true, result: fn() });
 
     const lock = LockService.getScriptLock();
     lock.waitLock(30000);
@@ -156,7 +158,9 @@ function doPost(e) {
       }
       SpreadsheetApp.flush();
       clearCache_();
-      return json_({ ok: true, result: result, data: getAllData_() });
+      const out = { ok: true, result: result, data: getAllData_() };
+      if (body.action === 'saveAkun' || body.action === 'deleteAkun') out.akun = daftarAkun_();
+      return json_(out);
     } finally {
       lock.releaseLock();
     }
@@ -170,108 +174,80 @@ function json_(obj) {
 }
 
 // =====================================================================
-// 2. AUTENTIKASI (login bawaan Apps Script, tanpa Google Cloud Console)
+// 2. AUTENTIKASI (username & password dari sheet "Akun")
 // =====================================================================
-// Alur:
-//  1. Tombol "Masuk Admin" membuka deployment LOGIN (Execute as: User accessing).
-//     Google meminta login akun kampus seperti biasa.
-//  2. handleLogin_ membaca email akun yang sedang login. Jika termasuk
-//     ADMIN_EMAILS, dibuatkan token sesi bertanda tangan HMAC (berlaku
-//     SESSION_HOURS jam) lalu pengguna diarahkan kembali ke aplikasi.
-//  3. Setiap aksi admin mengirim token itu; verifyAdmin_ memeriksa tanda
-//     tangan, masa berlaku, dan email.
+// Sheet "Akun" berisi kolom: Username | Password | Nama | Aktif (Ya/Tidak).
+// Password disimpan apa adanya (tanpa hash) sesuai keputusan pengelola,
+// sehingga sheet ini disembunyikan dan isinya tidak pernah dikirim ke
+// pengunjung; aplikasi juga tidak pernah menampilkan password.
+//
+// Setelah login berhasil, server menerbitkan token sesi bertanda tangan
+// HMAC-SHA256 (berlaku SESSION_HOURS jam). Token otomatis tidak berlaku
+// bila password diganti atau akun dinonaktifkan/dihapus.
 
-function handleLogin_(e) {
-  const kembali = String((e.parameter && e.parameter.return) || '');
-  const izin = CONFIG.ALLOWED_RETURN_URLS.some(p => kembali.indexOf(p) === 0);
-  if (!izin) {
-    return halamanLogin_('Alamat kembali tidak diizinkan',
-      'Alamat aplikasi belum terdaftar di CONFIG.ALLOWED_RETURN_URLS pada Code.gs.', '', '');
-  }
+function authErr_(msg) { const e = new Error(msg); e.isAuth = true; return e; }
 
-  // Pastikan akun yang membuka halaman ini sudah menyetujui izin (termasuk izin email).
-  const urlIzin = urlIzinDiperlukan_();
-  if (urlIzin) {
-    return halamanLogin_('Perlu persetujuan izin',
-      'Akun Anda belum menyetujui izin aplikasi ini (termasuk membaca alamat email untuk login). ' +
-      'Klik tombol di bawah, centang SEMUA izin yang diminta, lalu klik "Masuk Admin" lagi di aplikasi.',
-      urlIzin, 'Berikan izin');
-  }
-
-  let email = '';
-  try {
-    email = String(Session.getActiveUser().getEmail() || '').toLowerCase();
-  } catch (err) {
-    return halamanLogin_('Izin email belum diberikan',
-      'Jalankan fungsi izinkanLogin dari editor Apps Script (login sebagai akun admin), ' +
-      'centang semua izin saat diminta, lalu coba lagi. Detail: ' + err.message, kembali, '');
-  }
-  if (!email) {
-    return halamanLogin_('Akun tidak terbaca',
-      'Pastikan tautan login memakai deployment "Execute as: User accessing the web app" ' +
-      'dan Anda sudah masuk dengan akun Google kampus.', kembali, '');
-  }
-  const admins = CONFIG.ADMIN_EMAILS.map(a => a.toLowerCase());
-  if (admins.indexOf(email) === -1) {
-    return halamanLogin_('Bukan akun admin',
-      'Anda sedang masuk sebagai ' + email + '. Hanya ' + CONFIG.ADMIN_EMAILS.join(', ') +
-      ' yang dapat mengubah data. Jika browser ini login dengan beberapa akun Google, ' +
-      'gunakan jendela Samaran/Incognito atau profil browser terpisah yang hanya login akun LPM, ' +
-      'lalu klik "Masuk Admin" lagi.', kembali, '');
-  }
-
-  const token = buatToken_(email);
-  const tujuan = kembali.split('#')[0] + '#login=' + encodeURIComponent(token);
-  return halamanLogin_('Berhasil masuk', 'Masuk sebagai ' + email + '.', tujuan, 'Lanjutkan ke aplikasi');
+function sheetAkun_() {
+  const ss = ss_();
+  let sh = ss.getSheetByName(SH.AKUN);
+  if (!sh) throw new Error('Sheet "Akun" belum ada. Jalankan fungsi buatSheetAkun dari editor Apps Script.');
+  return sh;
 }
 
-/** URL persetujuan jika akun yang sedang mengakses belum menyetujui semua izin; '' jika sudah. */
-function urlIzinDiperlukan_() {
-  try {
-    let info;
-    try {
-      info = ScriptApp.getAuthorizationInfo(ScriptApp.AuthMode.FULL,
-        ['https://www.googleapis.com/auth/userinfo.email']);
-    } catch (e) {
-      info = ScriptApp.getAuthorizationInfo(ScriptApp.AuthMode.FULL);
-    }
-    if (info.getAuthorizationStatus() === ScriptApp.AuthorizationStatus.REQUIRED) {
-      return info.getAuthorizationUrl() || '';
-    }
-  } catch (e) {
-    console.warn('Cek otorisasi gagal: ' + e);
+/** Semua akun: [{row, username, password, nama, aktif}] */
+function bacaAkun_() {
+  const sh = sheetAkun_();
+  const last = sh.getLastRow();
+  if (last < 2) return [];
+  const map = headerMap_(sh);
+  AKUN_HEADERS.forEach(h => { if (!map[h]) throw new Error('Kolom "' + h + '" tidak ada di sheet Akun.'); });
+  const vals = sh.getRange(1, 1, last, sh.getLastColumn()).getDisplayValues();
+  const out = [];
+  for (let i = 1; i < vals.length; i++) {
+    const r = vals[i];
+    const username = String(r[map['Username'] - 1]).trim();
+    if (!username) continue;
+    out.push({
+      row: i + 1,
+      sig: rowSig_(r),
+      username: username,
+      password: String(r[map['Password'] - 1]),
+      nama: String(r[map['Nama'] - 1]).trim(),
+      aktif: String(r[map['Aktif'] - 1]).trim().toLowerCase() !== 'tidak'
+    });
   }
-  return '';
+  return out;
 }
 
-/**
- * Jalankan dari editor (sebagai akun admin) untuk menyetujui izin membaca email.
- * Saat layar izin Google muncul, pastikan SEMUA izin dicentang.
- */
-function izinkanLogin() {
-  const email = Session.getActiveUser().getEmail();
-  console.log('Izin email aktif. Akun terbaca: ' + (email || '(kosong)'));
-  return email;
+function cariAkun_(username) {
+  const u = norm_(username);
+  return bacaAkun_().filter(a => norm_(a.username) === u)[0] || null;
 }
 
-function halamanLogin_(judul, pesan, url, label) {
-  const e = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-  const sukses = label === 'Lanjutkan ke aplikasi';
-  const tombol = url
-    ? '<a class="btn" href="' + e(url) + '" target="' + (label === 'Berikan izin' ? '_blank' : '_top') + '">' + e(label || 'Kembali ke aplikasi') + '</a>'
-    : '';
-  const html =
-    '<!DOCTYPE html><html><head><meta charset="utf-8"><style>' +
-    'body{font-family:Segoe UI,Tahoma,sans-serif;background:#f4f6f9;margin:0;display:flex;min-height:100vh;align-items:center;justify-content:center}' +
-    '.card{background:#fff;border-radius:12px;box-shadow:0 4px 20px rgba(0,0,0,.08);padding:32px;max-width:440px;text-align:center}' +
-    'h2{color:' + (sukses ? '#198754' : '#dc3545') + ';margin:0 0 12px}p{color:#555;line-height:1.5}' +
-    '.btn{display:inline-block;margin-top:16px;background:#0d6efd;color:#fff;text-decoration:none;padding:10px 24px;border-radius:24px;font-weight:600}' +
-    '.top{background:#0d233a;color:#fff;font-size:13px;padding:6px 12px;border-radius:6px;display:inline-block;margin-bottom:16px}' +
-    '</style></head><body><div class="card"><div class="top">Sistem Informasi Akreditasi - LPM</div>' +
-    '<h2>' + e(judul) + '</h2><p>' + e(pesan) + '</p>' + tombol + '</div></body></html>';
-  return HtmlService.createHtmlOutput(html)
-    .setTitle('Masuk Admin - Akreditasi LPM')
-    .addMetaTag('viewport', 'width=device-width, initial-scale=1');
+function loginPassword_(username, password) {
+  username = String(username || '').trim();
+  password = String(password || '');
+  if (!username || !password) throw authErr_('Username dan password wajib diisi.');
+
+  const cache = CacheService.getScriptCache();
+  const kunciGagal = 'gagal_' + hash_(norm_(username));
+  const gagal = Number(cache.get(kunciGagal) || 0);
+  if (gagal >= CONFIG.MAX_GAGAL_LOGIN) {
+    throw authErr_('Terlalu banyak percobaan gagal. Coba lagi dalam ' + CONFIG.KUNCI_MENIT + ' menit.');
+  }
+
+  const akun = cariAkun_(username);
+  if (!akun || !akun.aktif || akun.password !== password) {
+    cache.put(kunciGagal, String(gagal + 1), CONFIG.KUNCI_MENIT * 60);
+    const sisa = CONFIG.MAX_GAGAL_LOGIN - gagal - 1;
+    throw authErr_('Username atau password salah' + (sisa > 0 && sisa <= 2 ? ' (sisa ' + sisa + ' percobaan).' : '.'));
+  }
+  cache.remove(kunciGagal);
+  return Object.assign({ token: buatToken_(akun) }, infoAkun_(akun));
+}
+
+function infoAkun_(akun) {
+  return { username: akun.username, nama: akun.nama || akun.username, spreadsheetUrl: urlSpreadsheet_() };
 }
 
 function rahasiaSesi_() {
@@ -289,37 +265,134 @@ function tandaTangan_(data) {
     Utilities.computeHmacSha256Signature(data, rahasiaSesi_())).replace(/=+$/, '');
 }
 
-function buatToken_(email) {
-  const payload = { email: email, exp: Math.floor(Date.now() / 1000) + CONFIG.SESSION_HOURS * 3600 };
+/** Sidik password: token lama tidak berlaku begitu password diganti. */
+function sidikPassword_(akun) { return hash_(akun.username + '|' + akun.password).slice(0, 10); }
+
+function buatToken_(akun) {
+  const payload = {
+    u: akun.username,
+    n: akun.nama || akun.username,
+    pv: sidikPassword_(akun),
+    exp: Math.floor(Date.now() / 1000) + CONFIG.SESSION_HOURS * 3600
+  };
   const p = Utilities.base64EncodeWebSafe(JSON.stringify(payload), Utilities.Charset.UTF_8).replace(/=+$/, '');
-  return 'v1.' + p + '.' + tandaTangan_(p);
+  return 'v2.' + p + '.' + tandaTangan_(p);
 }
 
+/** Memeriksa token; mengembalikan objek akun yang masih aktif. */
 function verifyAdmin_(token) {
-  const authErr = (msg) => { const e = new Error(msg); e.isAuth = true; return e; };
-  if (!token) throw authErr('Silakan masuk dengan akun Google LPM terlebih dahulu.');
-
+  if (!token) throw authErr_('Silakan masuk sebagai admin terlebih dahulu.');
   const parts = String(token).split('.');
-  if (parts.length !== 3 || parts[0] !== 'v1') throw authErr('Sesi login tidak valid. Silakan masuk ulang.');
-  if (tandaTangan_(parts[1]) !== parts[2]) throw authErr('Sesi login tidak valid. Silakan masuk ulang.');
-
+  if (parts.length !== 3 || parts[0] !== 'v2' || tandaTangan_(parts[1]) !== parts[2]) {
+    throw authErr_('Sesi login tidak valid. Silakan masuk ulang.');
+  }
   let payload;
   try {
     let b = parts[1];
     while (b.length % 4) b += '=';
     payload = JSON.parse(Utilities.newBlob(Utilities.base64DecodeWebSafe(b)).getDataAsString());
   } catch (e) {
-    throw authErr('Sesi login tidak valid. Silakan masuk ulang.');
+    throw authErr_('Sesi login tidak valid. Silakan masuk ulang.');
   }
-  if (!payload.exp || payload.exp * 1000 < Date.now()) throw authErr('Sesi login sudah berakhir. Silakan masuk ulang.');
+  if (!payload.exp || payload.exp * 1000 < Date.now()) throw authErr_('Sesi login sudah berakhir. Silakan masuk ulang.');
 
-  const email = String(payload.email || '').toLowerCase();
-  const admins = CONFIG.ADMIN_EMAILS.map(a => a.toLowerCase());
-  if (admins.indexOf(email) === -1) throw authErr('Akun ' + email + ' tidak memiliki hak admin.');
-  return email;
+  const akun = cariAkun_(payload.u);
+  if (!akun || !akun.aktif) throw authErr_('Akun tidak ditemukan atau sudah dinonaktifkan.');
+  if (sidikPassword_(akun) !== payload.pv) throw authErr_('Password akun telah diganti. Silakan masuk ulang.');
+  return akun;
 }
 
-/** Jalankan dari editor untuk memaksa semua admin login ulang (mis. jika laptop hilang). */
+// ---------------------------------------------------------------------
+// Kelola akun (dari aplikasi)
+// ---------------------------------------------------------------------
+function daftarAkun_() {
+  // Password TIDAK pernah dikirim ke aplikasi
+  return bacaAkun_().map(a => ({ _row: a.row, _sig: a.sig, Username: a.username, Nama: a.nama, Aktif: a.aktif ? 'Ya' : 'Tidak' }));
+}
+
+function saveAkun_(pelaku, row, sig, data) {
+  data = data || {};
+  const sh = sheetAkun_();
+  const map = headerMap_(sh);
+  const username = String(data['Username'] || '').trim();
+  const nama = String(data['Nama'] || '').trim();
+  const password = String(data['Password'] || '');
+  const aktif = data['Aktif'] === 'Tidak' || data['Aktif'] === false ? 'Tidak' : 'Ya';
+
+  if (!/^[A-Za-z0-9._-]{3,30}$/.test(username)) {
+    throw new Error('Username 3–30 karakter: huruf, angka, titik, garis bawah, atau tanda minus (tanpa spasi).');
+  }
+  if (password && password.length < 6) throw new Error('Password minimal 6 karakter.');
+
+  const semua = bacaAkun_();
+  const sama = semua.filter(a => norm_(a.username) === norm_(username))[0];
+
+  if (row) {
+    row = assertRowUnchanged_(sh, row, sig);
+    if (sama && sama.row !== row) throw new Error('Username "' + username + '" sudah dipakai.');
+    const lama = semua.filter(a => a.row === row)[0];
+    const diriSendiri = lama && norm_(lama.username) === norm_(pelaku.username);
+    if (diriSendiri && aktif === 'Tidak') throw new Error('Anda tidak bisa menonaktifkan akun sendiri.');
+    if (lama && lama.aktif && aktif === 'Tidak' && semua.filter(a => a.aktif).length <= 1) {
+      throw new Error('Harus ada minimal satu akun aktif.');
+    }
+    sh.getRange(row, map['Username']).setValue(username);
+    sh.getRange(row, map['Nama']).setValue(nama);
+    sh.getRange(row, map['Aktif']).setValue(aktif);
+    if (password) sh.getRange(row, map['Password']).setNumberFormat('@').setValue(password);
+    return { row: row, diriSendiri: diriSendiri, passwordDiganti: !!password };
+  }
+
+  if (sama) throw new Error('Username "' + username + '" sudah dipakai.');
+  if (!password) throw new Error('Password wajib diisi untuk akun baru.');
+  const r = findInsertRow_(sh, map['Username']);
+  sh.getRange(r, map['Password']).setNumberFormat('@');
+  sh.getRange(r, map['Username']).setValue(username);
+  sh.getRange(r, map['Password']).setValue(password);
+  sh.getRange(r, map['Nama']).setValue(nama);
+  sh.getRange(r, map['Aktif']).setValue(aktif);
+  return { row: r };
+}
+
+function deleteAkun_(pelaku, row, sig) {
+  const sh = sheetAkun_();
+  row = assertRowUnchanged_(sh, row, sig);
+  const semua = bacaAkun_();
+  const target = semua.filter(a => a.row === row)[0];
+  if (target && norm_(target.username) === norm_(pelaku.username)) throw new Error('Anda tidak bisa menghapus akun sendiri.');
+  if (target && target.aktif && semua.filter(a => a.aktif).length <= 1) throw new Error('Harus ada minimal satu akun aktif.');
+  sh.deleteRow(row);
+  return { deleted: row };
+}
+
+/**
+ * Jalankan dari editor SEKALI (untuk instalasi yang sudah ada) agar sheet
+ * "Akun" dibuat beserta akun admin pertama. Username & password tampil di
+ * Execution log.
+ */
+function buatSheetAkun() {
+  const ss = ss_();
+  let sh = ss.getSheetByName(SH.AKUN);
+  if (sh && sh.getLastRow() >= 2) {
+    console.log('Sheet "Akun" sudah ada dan berisi akun. Tidak ada yang diubah.');
+    return;
+  }
+  if (!sh) sh = ss.insertSheet(SH.AKUN);
+  sh.getRange(1, 1, 1, AKUN_HEADERS.length).setValues([AKUN_HEADERS]).setFontWeight('bold');
+  sh.setFrozenRows(1);
+  sh.getRange(2, 2, 200, 1).setNumberFormat('@'); // password sebagai teks apa adanya
+  sh.getRange(2, 4, 200, 1).setDataValidation(
+    SpreadsheetApp.newDataValidation().requireValueInList(['Ya', 'Tidak'], true).build());
+  const password = Utilities.getUuid().replace(/-/g, '').slice(0, 10);
+  sh.getRange(2, 1, 1, AKUN_HEADERS.length).setValues([['lpm', password, 'Admin LPM', 'Ya']]);
+  try { sh.hideSheet(); } catch (e) { /* abaikan */ }
+  const msg = 'Sheet "Akun" dibuat (tersembunyi).\nUsername: lpm\nPassword: ' + password +
+    '\nSegera ganti password lewat menu "Akun Admin" di aplikasi.';
+  console.log(msg);
+  return msg;
+}
+
+/** Jalankan dari editor untuk memaksa semua admin login ulang. */
 function cabutSemuaSesi() {
   PropertiesService.getScriptProperties().deleteProperty('SESSION_SECRET');
   console.log('Semua sesi admin dicabut. Admin perlu login ulang.');
@@ -803,6 +876,7 @@ function setupAplikasi() {
   });
 
   rahasiaSesi_();
+  const infoAkun = buatSheetAkun();
 
   // 9. Trigger: bersihkan cache setiap kali spreadsheet diedit manual
   pasangTrigger_();
@@ -812,6 +886,7 @@ function setupAplikasi() {
     'SETUP SELESAI',
     'Folder aplikasi : ' + root.getUrl(),
     'Spreadsheet baru: ' + newSS.getUrl(),
+    infoAkun,
     'Langkah berikut : Deploy > New deployment > Web app (Execute as: Me, Who has access: Anyone).'
   ].join('\n');
   console.log(msg);
@@ -982,8 +1057,9 @@ function cekKonfigurasi() {
   const p = PropertiesService.getScriptProperties().getProperties();
   const data = getAllData_();
   const ringkas = Object.keys(data.sheets).map(k => k + ': ' + data.sheets[k].length + ' baris').join('\n');
-  const msg = 'Admin: ' + CONFIG.ADMIN_EMAILS.join(', ') + '\n' +
-    'Alamat aplikasi diizinkan: ' + CONFIG.ALLOWED_RETURN_URLS.join(', ') + '\n' +
+  let akun = '(sheet Akun belum ada - jalankan buatSheetAkun)';
+  try { akun = bacaAkun_().map(a => a.username + (a.aktif ? '' : ' [nonaktif]')).join(', ') || '(kosong)'; } catch (e) { /* abaikan */ }
+  const msg = 'Akun admin: ' + akun + '\n' +
     'Spreadsheet: https://docs.google.com/spreadsheets/d/' + p.SPREADSHEET_ID + '\n' + ringkas;
   console.log(msg);
   return msg;

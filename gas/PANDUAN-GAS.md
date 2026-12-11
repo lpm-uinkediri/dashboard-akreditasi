@@ -2,38 +2,58 @@
 
 Panduan ini khusus untuk bagian **backend** di folder `gas/`. Panduan menyeluruh (termasuk GitHub Pages) ada di [`../PANDUAN.md`](../PANDUAN.md).
 
-Semua langkah dikerjakan saat **login sebagai lpm@uinkediri.ac.id**. Akun inilah yang akan menjadi pemilik skrip, spreadsheet baru, dan folder Drive aplikasi.
+Semua langkah dikerjakan saat **login sebagai lpm@uinkediri.ac.id**. Akun inilah yang menjadi pemilik skrip, spreadsheet, dan folder Drive aplikasi.
 
-> **Tidak perlu Google Cloud Console.** Login admin memakai login bawaan Apps Script: akun Google yang sedang membuka halaman login dibaca langsung oleh skrip, jadi tidak perlu OAuth Client ID dan tidak terkena kewajiban 2-Step Verification di Google Cloud.
+> **Sudah memasang versi sebelumnya (login Google)?** Langsung ke [bagian 0](#0-peralihan-dari-login-google-ke-username--password).
 
 ---
 
 ## Daftar isi
 
+0. [Peralihan dari login Google ke username & password](#0-peralihan-dari-login-google-ke-username--password)
 1. [Prasyarat](#1-prasyarat)
 2. [Membuat proyek Apps Script](#2-membuat-proyek-apps-script)
 3. [Mengisi konfigurasi](#3-mengisi-konfigurasi)
 4. [Menjalankan setup & migrasi data](#4-menjalankan-setup--migrasi-data)
-5. [Membuat dua deployment Web App](#5-membuat-dua-deployment-web-app)
+5. [Deploy sebagai Web App](#5-deploy-sebagai-web-app)
 6. [Menguji backend](#6-menguji-backend)
 7. [Memperbarui kode](#7-memperbarui-kode)
 8. [Fungsi yang bisa dijalankan dari editor](#8-fungsi-yang-bisa-dijalankan-dari-editor)
-9. [Cara kerja login & keamanan](#9-cara-kerja-login--keamanan)
+9. [Akun admin & keamanan login](#9-akun-admin--keamanan-login)
 10. [Script Properties & trigger](#10-script-properties--trigger)
 11. [Mengatasi masalah](#11-mengatasi-masalah)
 
 ---
+
+## 0. Peralihan dari login Google ke username & password
+
+Untuk instalasi yang sudah berjalan (spreadsheet sudah dibuat, deployment DATA sudah ada). **Jangan** menjalankan `setupAplikasi` lagi.
+
+1. Di editor Apps Script, ganti isi `Code.gs` dan `appsscript.json` dengan versi terbaru → **Save**.
+2. Pilih fungsi **`buatSheetAkun`** → **▶ Run** (setujui izin jika diminta).
+   Execution log menampilkan:
+   ```
+   Sheet "Akun" dibuat (tersembunyi).
+   Username: lpm
+   Password: xxxxxxxxxx
+   ```
+   **Catat password ini.**
+3. **Deploy → Manage deployments** → deployment `data` → ✏️ **Edit** → **Version: New version** → **Deploy**.
+4. Deployment `login` tidak dipakai lagi: di **Manage deployments**, pilih `login` → **Archive**.
+5. Merge PR di GitHub, buka aplikasi, klik **Masuk Admin**, lalu masuk dengan `lpm` dan password dari langkah 2.
+6. Buka menu **Akun Admin** → **Ganti Password** untuk mengganti password awal.
 
 ## 1. Prasyarat
 
 | Kebutuhan | Keterangan |
 |---|---|
 | Akses ke spreadsheet lama | Akun LPM minimal bisa **melihat** spreadsheet `Aplikasi Data Akreditasi UIN Syekh Wasil Kediri` (ID `16yVpxhZwvnLhJKGugKCcl1UQ1Mp5ONCYebJzDzNeMFw`). |
+| Akses ke folder aplikasi | Akun LPM punya akses **Editor** ke folder Drive aplikasi (`CONFIG.APP_FOLDER_ID`). |
 | Izin deploy domain | Apps Script boleh di-deploy dengan akses **Anyone** (untuk dashboard publik). Jika pilihan ini tidak muncul, minta admin Workspace/TIK. |
 
 ## 2. Membuat proyek Apps Script
 
-Backend dibuat sebagai proyek **mandiri (standalone)**, tidak menempel di spreadsheet, agar tidak membawa fungsi kustom lama.
+Backend dibuat sebagai proyek **mandiri (standalone)**, tidak menempel di spreadsheet.
 
 1. Buka <https://script.google.com/> lalu klik **New project**.
 2. Klik judul `Untitled project`, ganti menjadi **Backend Akreditasi LPM**.
@@ -49,24 +69,12 @@ Backend dibuat sebagai proyek **mandiri (standalone)**, tidak menempel di spread
 
 Di bagian paling atas `Code.gs` ada objek `CONFIG`:
 
-```js
-const CONFIG = {
-  ALLOWED_RETURN_URLS: ['https://lpm-uinkediri.github.io/dashboard-akreditasi/'],
-  SESSION_HOURS: 8,
-  ADMIN_EMAILS: ['lpm@uinkediri.ac.id'],
-  APP_FOLDER_ID: '1MCE0Bs365woUxhzZ7A7MOOVIKdHPa-63',
-  OLD_SPREADSHEET_ID: '16yVpxhZwvnLhJKGugKCcl1UQ1Mp5ONCYebJzDzNeMFw',
-  ...
-};
-```
-
 | Kunci | Fungsi |
 |---|---|
-| `ALLOWED_RETURN_URLS` | Alamat aplikasi di GitHub Pages. Token login **hanya** dikirim ke alamat yang diawali salah satu nilai ini. Ubah jika alamat GitHub Pages berbeda atau memakai domain sendiri. |
-| `SESSION_HOURS` | Lama admin tetap masuk sebelum diminta login ulang. |
-| `ADMIN_EMAILS` | Akun yang boleh mengubah data. Contoh menambah admin: `['lpm@uinkediri.ac.id', 'kepala.lpm@uinkediri.ac.id']`. |
-| `APP_FOLDER_ID` | Folder aplikasi di Google Drive yang sudah ada. Spreadsheet baru dan subfolder dibuat di dalamnya. Akun LPM harus punya akses **Editor**. Kosongkan (`''`) jika ingin setup membuat folder baru. |
+| `SESSION_HOURS` | Lama admin tetap masuk sebelum diminta login ulang (default 8 jam). |
+| `MAX_GAGAL_LOGIN`, `KUNCI_MENIT` | Setelah `MAX_GAGAL_LOGIN` kali salah password berturut-turut, username itu dikunci selama `KUNCI_MENIT` menit (default 5 kali / 15 menit). |
 | `OLD_SPREADSHEET_ID` | Spreadsheet lama yang disalin saat setup. |
+| `APP_FOLDER_ID` | Folder aplikasi di Google Drive. Spreadsheet baru dan subfolder dibuat di dalamnya. Kosongkan (`''`) jika ingin setup membuat folder baru. |
 
 Simpan setelah mengubah.
 
@@ -74,14 +82,13 @@ Simpan setelah mengubah.
 
 > Jalankan **satu kali saja**. Fungsi akan menolak berjalan lagi jika setup sudah pernah dilakukan.
 
-1. Di toolbar editor, pilih fungsi **`setupAplikasi`** pada dropdown, lalu klik **▶ Run**.
-2. Muncul jendela **Authorization required** → **Review permissions** → pilih akun LPM → **Allow**.
+1. Pilih fungsi **`setupAplikasi`** → **▶ Run**.
+2. **Authorization required** → **Review permissions** → pilih akun LPM → centang semua izin → **Allow**.
    Izin yang diminta:
    - *Spreadsheets*: membaca spreadsheet lama dan mengelola spreadsheet baru;
-   - *Drive*: membuat folder, menyimpan dokumen & gambar banner;
-   - *Script triggers*: memasang trigger pembersih cache;
-   - *Email address*: membaca email akun yang login di deployment LOGIN.
-3. Tunggu sampai **Execution log** menampilkan `SETUP SELESAI` beserta tautan folder dan spreadsheet baru (umumnya 1–3 menit).
+   - *Drive*: menyiapkan folder, menyimpan dokumen & gambar banner;
+   - *Script triggers*: memasang trigger pembaruan otomatis.
+3. Tunggu sampai **Execution log** menampilkan `SETUP SELESAI`, tautan folder & spreadsheet, serta **username dan password admin pertama** (umumnya 1–3 menit). Catat password tersebut.
 
 Yang dikerjakan `setupAplikasi`:
 
@@ -91,141 +98,119 @@ Yang dikerjakan `setupAplikasi`:
 | Membuat spreadsheet baru | Di dalam folder aplikasi, locale Indonesia, zona waktu Jakarta |
 | Menyalin semua sheet | `List_Prodi`, `List_Akreditasi`, `Informasi_PT`, `Akreditasi_PT`, `Instrumen_Lembaga`, `Laporan` (format & hyperlink ikut tersalin) |
 | Memasang ulang formula | Formula antar-sheet yang rusak saat disalin dipasang kembali |
-| Mengganti fungsi kustom | Hasil `AMBIL_LINK` dibekukan sebagai teks; kolom `SK Terbaru`, `Predikat`, `Tanggal Berlaku`, `Tanggal Berakhir` di `List_Prodi` diisi **oleh skrip** dari `List_Akreditasi` (tanpa formula) |
+| Mengganti fungsi kustom | Hasil `AMBIL_LINK` dibekukan sebagai teks; kolom `SK Terbaru`, `Predikat`, `Tanggal Berlaku`, `Tanggal Berakhir` di `List_Prodi` diisi **oleh skrip** dari `List_Akreditasi` |
 | Merapikan tanggal | Tanggal berupa teks (mis. `29 September 2026`) diubah menjadi tanggal sungguhan |
 | Membuat `Mitra_Banner` | Berisi 10 logo mitra lama, disalin ke folder `Banner Mitra` |
+| Membuat `Akun` | Sheet akun admin (tersembunyi) berisi akun `lpm` dengan password acak |
 | Menyimpan konfigurasi | ID spreadsheet, folder, dan kunci sesi login di **Script Properties** |
 | Memasang trigger | Setiap spreadsheet diedit manual: kolom otomatis `List_Prodi` diperbarui dan cache dibersihkan |
 
-4. Buka spreadsheet baru dan periksa sekilas: jumlah baris tiap sheet sama dengan spreadsheet lama, dan kolom H–K `List_Prodi` sudah terisi.
+## 5. Deploy sebagai Web App
 
-## 5. Membuat dua deployment Web App
+Cukup **satu** deployment:
 
-Proyek yang **sama** di-deploy **dua kali** dengan pengaturan berbeda:
+1. **Deploy → New deployment** → ⚙️ → **Web app**.
+2. Isi:
+   - **Description**: `data`
+   - **Execute as**: **Me (lpm@uinkediri.ac.id)**
+   - **Who has access**: **Anyone**
+3. **Deploy**, lalu salin **Web app URL** (berakhiran `/exec`) ke `API_URL` di `assets/js/config.js` pada repo GitHub.
 
-| | Deployment **DATA** | Deployment **LOGIN** |
-|---|---|---|
-| Kegunaan | Menyajikan data ke semua pengunjung & menerima perubahan dari admin | Membaca akun Google admin lalu menerbitkan token sesi |
-| Description | `data` | `login` |
-| Execute as | **Me (lpm@uinkediri.ac.id)** | **User accessing the web app** |
-| Who has access | **Anyone** | **Anyone within UIN Syekh Wasil Kediri** |
-| Diisi ke `config.js` | `API_URL` | `LOGIN_URL` |
-
-Langkahnya (ulangi untuk masing-masing deployment):
-
-1. Klik **Deploy → New deployment**.
-2. Klik ⚙️ di samping *Select type* → pilih **Web app**.
-3. Isi *Description*, *Execute as*, dan *Who has access* sesuai tabel.
-4. Klik **Deploy**, lalu salin **Web app URL** (berakhiran `/exec`).
-
-Lalu isi `assets/js/config.js` di repo GitHub:
-
-```js
-API_URL:   'https://script.google.com/macros/s/<ID_DEPLOYMENT_DATA>/exec',
-LOGIN_URL: 'https://script.google.com/a/macros/uinkediri.ac.id/s/<ID_DEPLOYMENT_LOGIN>/exec',
-```
-
-> Untuk `LOGIN_URL`, URL yang diberikan Apps Script biasanya sudah berbentuk `.../a/macros/uinkediri.ac.id/...`. Pertahankan bentuk itu, karena Google lalu otomatis memakai akun kampus.
->
 > Gunakan URL **`/exec`**, bukan `/dev`.
 
 ## 6. Menguji backend
 
-**Dari editor**: jalankan **`cekKonfigurasi`**. Log menampilkan daftar admin, alamat aplikasi yang diizinkan, tautan spreadsheet, dan jumlah baris tiap sheet.
-
-**Deployment DATA**, buka di browser:
-
-```
-<API_URL>?action=ping   →  {"ok":true,"time":"..."}
-<API_URL>?action=data   →  {"ok":true,"data":{"sheets":{...}}}
-```
-
-**Deployment LOGIN**, buka:
-
-```
-<LOGIN_URL>?action=login&return=https://lpm-uinkediri.github.io/dashboard-akreditasi/
-```
-
-Hasil yang benar: kartu **"Berhasil masuk — Masuk sebagai lpm@uinkediri.ac.id"** dengan tombol **Lanjutkan ke aplikasi**.
+- **Dari editor**: jalankan **`cekKonfigurasi`**. Log menampilkan daftar akun admin, tautan spreadsheet, dan jumlah baris tiap sheet.
+- **Dari browser**:
+  ```
+  <API_URL>?action=ping   →  {"ok":true,"time":"..."}
+  <API_URL>?action=data   →  {"ok":true,"data":{"sheets":{...}}}
+  ```
+- **Dari aplikasi**: klik **Masuk Admin**, lalu masuk dengan username & password dari sheet `Akun`.
 
 ## 7. Memperbarui kode
 
-Setiap kali `Code.gs` diubah (mis. menambah admin), **kedua** deployment perlu diperbarui:
+Setiap kali `Code.gs` diubah:
 
 1. Simpan perubahan.
-2. **Deploy → Manage deployments**.
-3. Pilih deployment `data` → ✏️ **Edit** → **Version: New version** → **Deploy**.
-4. Ulangi untuk deployment `login`.
+2. **Deploy → Manage deployments** → deployment `data` → ✏️ **Edit** → **Version: New version** → **Deploy**.
 
-URL `/exec` **tidak berubah**, jadi `config.js` tidak perlu diubah. Jangan membuat *New deployment* baru, karena itu menghasilkan URL baru.
+URL `/exec` **tidak berubah**. Jangan membuat *New deployment* baru, karena itu menghasilkan URL baru.
 
 ## 8. Fungsi yang bisa dijalankan dari editor
 
 | Fungsi | Kapan dipakai |
 |---|---|
 | `setupAplikasi` | Sekali, saat pemasangan pertama |
+| `buatSheetAkun` | Sekali, saat beralih dari login Google (bagian 0). Tidak mengubah apa pun jika sheet `Akun` sudah berisi akun |
 | `cekKonfigurasi` | Memeriksa konfigurasi & isi data |
-| `perbaikiFormulaProdi` | Mengisi ulang kolom H–K `List_Prodi` dari `List_Akreditasi` (mis. setelah memperbarui `Code.gs`, atau jika isinya terlihat salah) |
+| `perbaikiFormulaProdi` | Mengisi ulang kolom H–K `List_Prodi` dari `List_Akreditasi` |
 | `pasangUlangTrigger` | Memasang kembali trigger `onSheetChange_` jika hilang |
-| `izinkanLogin` | Menyetujui izin membaca email akun admin (jika login gagal karena izin) |
-| `cabutSemuaSesi` | Memaksa semua admin login ulang (mis. laptop admin hilang atau dipinjam) |
+| `cabutSemuaSesi` | Memaksa semua admin login ulang (mis. laptop admin hilang) |
 
 Fungsi berakhiran `_` (mis. `saveProdi_`) adalah fungsi internal dan tidak dijalankan langsung.
 
-## 9. Cara kerja login & keamanan
+## 9. Akun admin & keamanan login
 
-1. Admin klik **Masuk Admin** → **Masuk dengan Akun Google LPM** di aplikasi.
-2. Browser membuka deployment **LOGIN**. Jika belum masuk, Google menampilkan halaman login kampus seperti biasa; password diketik di halaman Google.
-3. Skrip membaca email akun yang sedang membuka halaman (`Session.getActiveUser()`).
-   - Jika termasuk `ADMIN_EMAILS`, skrip membuat **token sesi** bertanda tangan (HMAC-SHA256, berlaku `SESSION_HOURS` jam).
-   - Jika bukan, muncul pesan "Bukan akun admin".
-4. Tombol **Lanjutkan ke aplikasi** membawa admin kembali ke GitHub Pages dengan token di bagian `#login=...`. Aplikasi menyimpan token di *sessionStorage* (hilang saat tab ditutup) dan langsung menghapusnya dari alamat.
-5. Setiap simpan/hapus mengirim token itu ke deployment **DATA**, yang memeriksa tanda tangan, masa berlaku, dan email.
+### Sheet `Akun`
 
-Pengamanan yang berlaku:
-- Token hanya dikirim ke alamat di `ALLOWED_RETURN_URLS`.
-- Token tidak bisa dipalsukan tanpa kunci rahasia `SESSION_SECRET`, yang hanya ada di Script Properties.
-- Pengunjung tanpa token hanya bisa membaca data.
+| Username | Password | Nama | Aktif |
+|---|---|---|---|
+| lpm | (password) | Admin LPM | Ya |
+
+- Sheet ini **tersembunyi**. Untuk membukanya: di spreadsheet, menu **View/Tampilan → Hidden sheets/Sheet tersembunyi → Akun**.
+- **Password disimpan apa adanya (tanpa hash).** Siapa pun yang bisa membuka spreadsheet (termasuk akses lihat dan riwayat versi) dapat membaca password. Karena itu:
+  - batasi siapa yang diberi akses ke spreadsheet;
+  - gunakan password **khusus aplikasi ini**, jangan sama dengan password Gmail/SIAKAD.
+- Akun bisa dikelola di dua tempat:
+  - **Aplikasi → menu Akun Admin**: tambah akun, ganti password, nonaktifkan, hapus. Password tidak pernah ditampilkan di aplikasi.
+  - **Langsung di sheet `Akun`**: tambah baris, ubah kolom `Password`, atau isi `Aktif` = `Tidak`.
+
+### Aturan yang berlaku
+
+- Username 3–30 karakter (huruf, angka, `.`, `_`, `-`), tidak membedakan huruf besar/kecil. Password minimal 6 karakter.
+- Admin tidak bisa menghapus/menonaktifkan akunnya sendiri, dan selalu harus ada minimal satu akun aktif.
+- Setelah 5 kali salah password berturut-turut, username dikunci 15 menit.
+- Sesi berlaku 8 jam atau sampai tab ditutup. Sesi **langsung tidak berlaku** bila password akun diganti, akun dinonaktifkan, atau akun dihapus, termasuk bila diubah langsung di spreadsheet.
+- Data publik (`?action=data`) tidak pernah memuat sheet `Akun`.
 
 ## 10. Script Properties & trigger
 
-Diisi otomatis oleh `setupAplikasi`. Lihat di **Project Settings → Script Properties**.
+Diisi otomatis. Lihat di **Project Settings → Script Properties**.
 
 | Properti | Isi |
 |---|---|
-| `SPREADSHEET_ID` | ID spreadsheet baru |
+| `SPREADSHEET_ID` | ID spreadsheet data |
 | `APP_FOLDER_ID` | Folder aplikasi |
 | `BANNER_FOLDER_ID` | Folder `Banner Mitra` |
 | `DOC_FOLDER_ID` | Folder `Dokumen Akreditasi` |
-| `SESSION_SECRET` | Kunci rahasia penanda tangan token login. **Jangan dibagikan.** Menghapusnya sama dengan `cabutSemuaSesi`. |
+| `SESSION_SECRET` | Kunci rahasia penanda tangan token sesi. **Jangan dibagikan.** Menghapusnya sama dengan `cabutSemuaSesi`. |
 
-Trigger (lihat ikon ⏰ **Triggers**): dua trigger `onSheetChange_` (On edit & On change) pada spreadsheet baru. Fungsinya memperbarui kolom H–K `List_Prodi` dan membersihkan cache, agar edit manual langsung terlihat di spreadsheet dan aplikasi.
+Trigger (ikon ⏰ **Triggers**): dua trigger `onSheetChange_` (On edit & On change) pada spreadsheet data. Fungsinya memperbarui kolom H–K `List_Prodi` dan membersihkan cache, agar edit manual langsung terlihat di aplikasi.
 
-**Mengulang setup dari awal** (mis. saat uji coba): hapus properti `SPREADSHEET_ID`, `APP_FOLDER_ID`, `BANNER_FOLDER_ID`, `DOC_FOLDER_ID` dan trigger `onSheetChange_`, lalu jalankan `setupAplikasi` lagi. Folder dan spreadsheet hasil setup sebelumnya tidak dihapus otomatis; buang manual jika tidak dipakai.
+**Mengulang setup dari awal** (mis. saat uji coba): hapus properti `SPREADSHEET_ID`, `APP_FOLDER_ID`, `BANNER_FOLDER_ID`, `DOC_FOLDER_ID` dan trigger `onSheetChange_`, lalu jalankan `setupAplikasi` lagi. Spreadsheet hasil setup sebelumnya tidak dihapus otomatis.
 
 ## 11. Mengatasi masalah
 
 | Gejala / pesan | Penyebab & solusi |
 |---|---|
-| `Setup sudah pernah dijalankan` | `SPREADSHEET_ID` sudah ada. Lihat bagian 10 jika memang ingin mengulang. |
-| `Folder aplikasi (CONFIG.APP_FOLDER_ID) tidak bisa dibuka` | Akun LPM tidak punya akses Editor ke folder aplikasi, atau ID salah. |
+| `Setup sudah pernah dijalankan` | `SPREADSHEET_ID` sudah ada. Untuk instalasi lama cukup jalankan `buatSheetAkun` (bagian 0). |
+| `Sheet "Akun" belum ada` saat login | Jalankan `buatSheetAkun` dari editor. |
+| `Username atau password salah` | Periksa di sheet `Akun`: ejaan username, password (perhatikan spasi di awal/akhir), dan kolom `Aktif` = `Ya`. |
+| Password berupa angka (mis. `123456`) tidak cocok | Sheets mungkin mengubahnya menjadi angka berformat. Pastikan kolom `Password` berformat **Teks biasa** (Format → Angka → Teks biasa), lalu ketik ulang. |
+| `Terlalu banyak percobaan gagal` | Tunggu 15 menit, atau minta admin lain mengganti password akun tersebut. |
+| `Password akun telah diganti` / `Akun ... dinonaktifkan` | Sesi lama otomatis berakhir. Masuk ulang dengan password terbaru. |
 | `You do not have permission to access the requested document` saat setup | Akun LPM tidak punya akses ke spreadsheet lama. Minta pemiliknya membagikan minimal sebagai *Viewer*. |
+| `Folder aplikasi (CONFIG.APP_FOLDER_ID) tidak bisa dibuka` | Akun LPM tidak punya akses Editor ke folder aplikasi, atau ID salah. |
 | `Aplikasi belum di-setup` di `?action=data` | `setupAplikasi` belum dijalankan, atau dijalankan di proyek lain. |
-| Pengunjung diminta login Google saat membuka dashboard | Deployment **DATA** belum **Who has access: Anyone**. |
-| Halaman login: **Bukan akun admin** padahal sudah login akun LPM | Browser login dengan beberapa akun kampus dan Google memakai akun lain. Gunakan jendela **Samaran/Incognito** atau profil browser terpisah yang hanya login lpm@uinkediri.ac.id. |
-| Halaman login: **Akun tidak terbaca** | `LOGIN_URL` mengarah ke deployment DATA, atau deployment LOGIN tidak memakai **Execute as: User accessing the web app**. |
-| Halaman login: **Alamat kembali tidak diizinkan** | Alamat aplikasi belum ada di `CONFIG.ALLOWED_RETURN_URLS`. Tambahkan, simpan, lalu deploy versi baru. |
-| Halaman Google: *Sorry, unable to open the file at this time* | Gejala khas login beberapa akun Google sekaligus. Gunakan jendela Samaran/Incognito. |
-| Login berhasil tetapi saat menyimpan muncul **Sesi login tidak valid** | Deployment DATA dan LOGIN berbeda versi kode, atau `SESSION_SECRET` baru dihapus. Perbarui kedua deployment ke versi terbaru (bagian 7), lalu login ulang. |
+| Pengunjung diminta login Google saat membuka dashboard | Deployment belum **Who has access: Anyone**. |
+| Tombol **Buka Spreadsheet** tidak muncul | Deployment `data` belum diperbarui ke *New version*. Setelah diperbarui, **Keluar** lalu **Masuk Admin** lagi. |
 | `Data ini baru saja diubah di tempat lain` | Baris diedit di spreadsheet setelah halaman dibuka. Muat ulang halaman, lalu ulangi. |
 | `Program studi "..." tidak ada di List_Prodi` | Kode prodi pada riwayat akreditasi tidak sama dengan kolom `Code` di `List_Prodi`. |
-| Kolom H–K `List_Prodi` berisi `#ERROR!` atau semuanya `Tidak ditemukan` | Masih memakai `Code.gs` versi lama (berbasis formula). Tempel `Code.gs` terbaru, jalankan `perbaikiFormulaProdi`, lalu perbarui kedua deployment. |
-| Satu prodi `Tidak ditemukan` | Belum ada baris di `List_Akreditasi` dengan kode yang **sama persis** (spasi/ejaan) dan `Tahun Berakhir` yang terbaca sebagai tanggal (mis. `08/05/2025` atau `8 Mei 2025`). |
-| Kolom H–K tidak berubah setelah edit manual | Trigger `onSheetChange_` belum terpasang di spreadsheet. Periksa menu ⏰ **Triggers**; jika kosong, jalankan `pasangUlangTrigger`. |
+| Satu prodi `Tidak ditemukan` di kolom H–K | Belum ada baris di `List_Akreditasi` dengan kode yang **sama persis** dan `Tahun Berakhir` yang terbaca sebagai tanggal (mis. `08/05/2025` atau `8 Mei 2025`). |
+| Kolom H–K tidak berubah setelah edit manual | Trigger `onSheetChange_` tidak ada di menu ⏰ **Triggers**. Jalankan `pasangUlangTrigger`. |
 | Gambar banner/dokumen tidak tampil untuk pengunjung | Kebijakan domain melarang berbagi *Anyone with the link*. Minta admin Workspace mengizinkan berbagi publik untuk folder aplikasi. |
-| Masih menerima email error `Invalid argument: range` | Email itu berasal dari skrip **spreadsheet lama**. Setelah migrasi selesai, hapus fungsi `DAPATKAN_KOLOM_TERBARU` dan `AMBIL_LINK` dari skrip lama atau arsipkan spreadsheet lama. |
-| Halaman login: *Izin yang ditentukan tidak cukup untuk memanggil Session.getActiveUser* | `appsscript.json` di proyek belum memuat izin `userinfo.email`. Tempel `appsscript.json` terbaru, lalu perbarui kedua deployment ke *New version*. |
-| Halaman login: *Anda tidak memiliki izin untuk memanggil Session.getActiveUser* atau *Perlu persetujuan izin* | Izin email sudah tercantum tetapi belum **disetujui** akun Anda (di layar izin Google, setiap izin punya kotak centang). Jalankan `izinkanLogin` dari editor dan **centang semua izin**, atau klik tombol **Berikan izin** di halaman login. Lalu klik *Masuk Admin* lagi. |
-| Perubahan kode tidak berpengaruh | Belum deploy **New version** pada kedua deployment (bagian 7). |
+| Masih menerima email error `Invalid argument: range` | Berasal dari skrip **spreadsheet lama**. Hapus fungsi `DAPATKAN_KOLOM_TERBARU` dan `AMBIL_LINK` dari skrip lama atau arsipkan spreadsheet lama. |
+| Perubahan kode tidak berpengaruh | Belum deploy **New version** (bagian 7). |
 
 Log eksekusi lengkap bisa dilihat di menu **Executions** (ikon ☰ di kiri editor).

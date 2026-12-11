@@ -5,11 +5,11 @@ Aplikasi terdiri dari dua bagian:
 | Bagian | Lokasi | Isi |
 |---|---|---|
 | Tampilan (frontend + PWA) | Repo GitHub ini → GitHub Pages | `index.html`, `assets/`, `icons/`, `manifest.webmanifest`, `sw.js` |
-| Backend (API data + login) | Google Apps Script milik **lpm@uinkediri.ac.id** | `gas/Code.gs`, `gas/appsscript.json` |
+| Backend (API data) | Google Apps Script milik **lpm@uinkediri.ac.id** | `gas/Code.gs`, `gas/appsscript.json` |
 
-Data tetap disimpan di Google Spreadsheet dengan nama sheet dan kolom yang sama seperti sebelumnya, ditambah satu sheet baru `Mitra_Banner`.
+Data tetap disimpan di Google Spreadsheet dengan nama sheet dan kolom yang sama seperti sebelumnya, ditambah sheet baru `Mitra_Banner` dan `Akun` (tersembunyi).
 
-Login admin memakai login bawaan Apps Script, sehingga **tidak memerlukan Google Cloud Console**.
+Login admin memakai **username & password** yang disimpan di sheet `Akun` (tersembunyi) pada spreadsheet.
 
 ---
 
@@ -19,17 +19,14 @@ Ikuti [`gas/PANDUAN-GAS.md`](gas/PANDUAN-GAS.md) bagian 2–6. Ringkasnya:
 
 1. Login sebagai lpm@uinkediri.ac.id, buat proyek baru di <https://script.google.com/>, lalu tempel `gas/Code.gs` dan `gas/appsscript.json`.
 2. Jalankan fungsi **`setupAplikasi`** satu kali. Fungsi ini menyalin semua data ke spreadsheet baru di folder aplikasi Drive (`CONFIG.APP_FOLDER_ID`); spreadsheet lama tidak diubah.
-3. Buat **dua deployment** Web App:
-   - **DATA**: Execute as *Me*, Who has access *Anyone*;
-   - **LOGIN**: Execute as *User accessing the web app*, Who has access *Anyone within UIN Syekh Wasil Kediri*.
+   Execution log juga menampilkan **username `lpm` dan password admin pertama**; catat password itu.
+3. Buat **satu deployment** Web App: Execute as *Me*, Who has access *Anyone*.
+
+> Sudah memasang versi login Google sebelumnya? Ikuti [`gas/PANDUAN-GAS.md` bagian 0](gas/PANDUAN-GAS.md#0-peralihan-dari-login-google-ke-username--password).
 
 ## 2. Hubungkan tampilan di GitHub
 
-1. Edit `assets/js/config.js`:
-   ```js
-   API_URL:   '<URL /exec deployment DATA>',
-   LOGIN_URL: '<URL /exec deployment LOGIN>',
-   ```
+1. Edit `assets/js/config.js` → isi `API_URL` dengan URL `/exec` deployment.
 2. Commit dan push ke branch `main`.
 3. Di repo GitHub, buka **Settings → Pages**: Source **Deploy from a branch**, branch `main`, folder `/ (root)`.
 4. Buka <https://lpm-uinkediri.github.io/dashboard-akreditasi/>.
@@ -37,9 +34,10 @@ Ikuti [`gas/PANDUAN-GAS.md`](gas/PANDUAN-GAS.md) bagian 2–6. Ringkasnya:
 ## 3. Uji coba
 
 - Dashboard, Akreditasi PT, Detail Prodi, dan Instrumen tampil untuk semua pengunjung.
-- Klik **Masuk Admin** → **Masuk dengan Akun Google LPM**. Halaman Google/Apps Script terbuka; setelah tampil "Berhasil masuk", klik **Lanjutkan ke aplikasi**. Akun selain admin akan ditolak.
-- Setelah masuk, tombol **Tambah / Edit / Hapus**, menu **Banner Mitra**, dan tombol **Buka Spreadsheet** (di sidebar) muncul. Tombol ini membuka spreadsheet data untuk diisi/diubah langsung; perubahannya tampil di aplikasi dalam ±1 menit. Sesi berlaku 8 jam atau sampai tab ditutup.
-- Jika browser login dengan beberapa akun Google kampus, gunakan jendela **Samaran/Incognito** atau profil browser terpisah khusus akun LPM.
+- Klik **Masuk Admin**, isi username & password. Setelah 5 kali salah, username dikunci 15 menit.
+- Setelah masuk, tombol **Tambah / Edit / Hapus**, menu **Banner Mitra**, menu **Akun Admin**, dan tombol **Buka Spreadsheet** (di sidebar) muncul. Sesi berlaku 8 jam atau sampai tab ditutup.
+- Di menu **Akun Admin**, segera ganti password awal, dan tambahkan akun untuk staf lain bila perlu.
+- **Password disimpan tanpa hash** di sheet `Akun`: batasi akses ke spreadsheet dan gunakan password khusus aplikasi ini (jangan sama dengan password Gmail/SIAKAD).
 - Di Chrome/Edge, tombol **Instal Aplikasi** muncul di sidebar. Di iPhone: Safari → Bagikan → *Tambah ke Layar Utama*.
 
 ---
@@ -57,7 +55,7 @@ Spreadsheet baru tetap boleh diisi manual. Perubahan langsung terlihat di aplika
 
 ## Memperbarui aplikasi di kemudian hari
 
-- **Backend**: lihat [`gas/PANDUAN-GAS.md`](gas/PANDUAN-GAS.md) bagian 7 (perbarui **kedua** deployment ke *New version*; URL tidak berubah).
+- **Backend**: lihat [`gas/PANDUAN-GAS.md`](gas/PANDUAN-GAS.md) bagian 7 (perbarui deployment ke *New version*; URL tidak berubah).
 - **Tampilan**: push ke GitHub. Jika mengubah file CSS/JS, naikkan `VERSION` di `sw.js` (mis. `akreditasi-v1.1.1`) agar aplikasi yang sudah terinstal ikut diperbarui.
 
 ## Spreadsheet lama
