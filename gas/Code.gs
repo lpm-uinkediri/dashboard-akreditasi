@@ -189,7 +189,23 @@ function handleLogin_(e) {
       'Alamat aplikasi belum terdaftar di CONFIG.ALLOWED_RETURN_URLS pada Code.gs.', '', '');
   }
 
-  const email = String(Session.getActiveUser().getEmail() || '').toLowerCase();
+  // Pastikan akun yang membuka halaman ini sudah menyetujui izin (termasuk izin email).
+  const urlIzin = urlIzinDiperlukan_();
+  if (urlIzin) {
+    return halamanLogin_('Perlu persetujuan izin',
+      'Akun Anda belum menyetujui izin aplikasi ini (termasuk membaca alamat email untuk login). ' +
+      'Klik tombol di bawah, centang SEMUA izin yang diminta, lalu klik "Masuk Admin" lagi di aplikasi.',
+      urlIzin, 'Berikan izin');
+  }
+
+  let email = '';
+  try {
+    email = String(Session.getActiveUser().getEmail() || '').toLowerCase();
+  } catch (err) {
+    return halamanLogin_('Izin email belum diberikan',
+      'Jalankan fungsi izinkanLogin dari editor Apps Script (login sebagai akun admin), ' +
+      'centang semua izin saat diminta, lalu coba lagi. Detail: ' + err.message, kembali, '');
+  }
   if (!email) {
     return halamanLogin_('Akun tidak terbaca',
       'Pastikan tautan login memakai deployment "Execute as: User accessing the web app" ' +
@@ -209,11 +225,40 @@ function handleLogin_(e) {
   return halamanLogin_('Berhasil masuk', 'Masuk sebagai ' + email + '.', tujuan, 'Lanjutkan ke aplikasi');
 }
 
+/** URL persetujuan jika akun yang sedang mengakses belum menyetujui semua izin; '' jika sudah. */
+function urlIzinDiperlukan_() {
+  try {
+    let info;
+    try {
+      info = ScriptApp.getAuthorizationInfo(ScriptApp.AuthMode.FULL,
+        ['https://www.googleapis.com/auth/userinfo.email']);
+    } catch (e) {
+      info = ScriptApp.getAuthorizationInfo(ScriptApp.AuthMode.FULL);
+    }
+    if (info.getAuthorizationStatus() === ScriptApp.AuthorizationStatus.REQUIRED) {
+      return info.getAuthorizationUrl() || '';
+    }
+  } catch (e) {
+    console.warn('Cek otorisasi gagal: ' + e);
+  }
+  return '';
+}
+
+/**
+ * Jalankan dari editor (sebagai akun admin) untuk menyetujui izin membaca email.
+ * Saat layar izin Google muncul, pastikan SEMUA izin dicentang.
+ */
+function izinkanLogin() {
+  const email = Session.getActiveUser().getEmail();
+  console.log('Izin email aktif. Akun terbaca: ' + (email || '(kosong)'));
+  return email;
+}
+
 function halamanLogin_(judul, pesan, url, label) {
   const e = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   const sukses = label === 'Lanjutkan ke aplikasi';
   const tombol = url
-    ? '<a class="btn" href="' + e(url) + '" target="_top">' + e(label || 'Kembali ke aplikasi') + '</a>'
+    ? '<a class="btn" href="' + e(url) + '" target="' + (label === 'Berikan izin' ? '_blank' : '_top') + '">' + e(label || 'Kembali ke aplikasi') + '</a>'
     : '';
   const html =
     '<!DOCTYPE html><html><head><meta charset="utf-8"><style>' +

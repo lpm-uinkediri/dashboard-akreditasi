@@ -167,6 +167,7 @@ URL `/exec` **tidak berubah**, jadi `config.js` tidak perlu diubah. Jangan membu
 | `cekKonfigurasi` | Memeriksa konfigurasi & isi data |
 | `perbaikiFormulaProdi` | Mengisi ulang kolom H–K `List_Prodi` dari `List_Akreditasi` (mis. setelah memperbarui `Code.gs`, atau jika isinya terlihat salah) |
 | `pasangUlangTrigger` | Memasang kembali trigger `onSheetChange_` jika hilang |
+| `izinkanLogin` | Menyetujui izin membaca email akun admin (jika login gagal karena izin) |
 | `cabutSemuaSesi` | Memaksa semua admin login ulang (mis. laptop admin hilang atau dipinjam) |
 
 Fungsi berakhiran `_` (mis. `saveProdi_`) adalah fungsi internal dan tidak dijalankan langsung.
@@ -223,7 +224,8 @@ Trigger (lihat ikon ⏰ **Triggers**): dua trigger `onSheetChange_` (On edit & O
 | Kolom H–K tidak berubah setelah edit manual | Trigger `onSheetChange_` belum terpasang di spreadsheet. Periksa menu ⏰ **Triggers**; jika kosong, jalankan `pasangUlangTrigger`. |
 | Gambar banner/dokumen tidak tampil untuk pengunjung | Kebijakan domain melarang berbagi *Anyone with the link*. Minta admin Workspace mengizinkan berbagi publik untuk folder aplikasi. |
 | Masih menerima email error `Invalid argument: range` | Email itu berasal dari skrip **spreadsheet lama**. Setelah migrasi selesai, hapus fungsi `DAPATKAN_KOLOM_TERBARU` dan `AMBIL_LINK` dari skrip lama atau arsipkan spreadsheet lama. |
-| Halaman login: *Izin yang ditentukan tidak cukup untuk memanggil Session.getActiveUser* | `appsscript.json` belum memuat izin `userinfo.email`. Tempel `appsscript.json` terbaru, jalankan fungsi apa saja (mis. `cekKonfigurasi`) lalu **Allow**, kemudian perbarui kedua deployment ke *New version*. |
+| Halaman login: *Izin yang ditentukan tidak cukup untuk memanggil Session.getActiveUser* | `appsscript.json` di proyek belum memuat izin `userinfo.email`. Tempel `appsscript.json` terbaru, lalu perbarui kedua deployment ke *New version*. |
+| Halaman login: *Anda tidak memiliki izin untuk memanggil Session.getActiveUser* atau *Perlu persetujuan izin* | Izin email sudah tercantum tetapi belum **disetujui** akun Anda (di layar izin Google, setiap izin punya kotak centang). Jalankan `izinkanLogin` dari editor dan **centang semua izin**, atau klik tombol **Berikan izin** di halaman login. Lalu klik *Masuk Admin* lagi. |
 | Perubahan kode tidak berpengaruh | Belum deploy **New version** pada kedua deployment (bagian 7). |
 
 Log eksekusi lengkap bisa dilihat di menu **Executions** (ikon ☰ di kiri editor).
