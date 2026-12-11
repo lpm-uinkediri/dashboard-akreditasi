@@ -35,7 +35,7 @@ const Api = (function () {
   }
 
   async function post(action, payload) {
-    const body = Object.assign({ action: action, idToken: Auth.token() }, payload || {});
+    const body = Object.assign({ action: action, token: Auth.token() }, payload || {});
     const res = await fetch(url(), {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },

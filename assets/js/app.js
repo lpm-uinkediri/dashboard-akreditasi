@@ -214,7 +214,7 @@ let halamanAktif = { page: 'prodi', id: '' };
 function bacaHash() {
   const h = decodeURIComponent(location.hash.replace(/^#\/?/, ''));
   const [page, ...rest] = h.split('/');
-  const valid = ['prodi', 'pt', 'instrumen', 'detail', 'banner'];
+  const valid = ['prodi', 'pt', 'instrumen', 'detail', 'banner', 'akun'];
   return { page: valid.includes(page) ? page : 'prodi', id: rest.join('/') };
 }
 
@@ -229,7 +229,7 @@ function bukaDetail(kode) { goToPage('detail', { id: kode }); }
 
 function tampilkanHalaman() {
   halamanAktif = bacaHash();
-  if (halamanAktif.page === 'banner' && !Auth.isAdmin()) halamanAktif.page = 'prodi';
+  if ((halamanAktif.page === 'banner' || halamanAktif.page === 'akun') && !Auth.isAdmin()) halamanAktif.page = 'prodi';
 
   document.querySelectorAll('.app-page').forEach(el => el.classList.remove('active-page'));
   document.getElementById('page-' + halamanAktif.page).classList.add('active-page');
@@ -253,6 +253,7 @@ function renderHalaman(page) {
   if (page === 'instrumen') renderInstrumenPage();
   if (page === 'detail') renderDetailPage(halamanAktif.id);
   if (page === 'banner' && window.Admin) Admin.renderBannerPage();
+  if (page === 'akun' && window.Admin) Admin.renderAkunPage();
 }
 
 function renderUlang() {
