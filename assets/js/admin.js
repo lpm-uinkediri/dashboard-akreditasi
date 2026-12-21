@@ -140,7 +140,7 @@ const Auth = (function () {
 // =====================================================================
 // 2. DEFINISI FORM (nama field = nama kolom di spreadsheet)
 // =====================================================================
-const PERINGKAT_PRODI = ['Unggul', 'Baik Sekali', 'Baik', 'Terakreditasi', 'A', 'B', 'C'];
+const PERINGKAT_PRODI = ['Unggul', 'Baik Sekali', 'Baik', 'Terakreditasi', 'Terakreditasi Pertama', 'A', 'B', 'C'];
 const PERINGKAT_PT = ['Unggul', 'Baik Sekali', 'Baik', 'A', 'B', 'C'];
 
 const FORMS = {
